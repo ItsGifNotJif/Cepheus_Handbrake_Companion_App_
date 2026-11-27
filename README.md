@@ -177,5 +177,54 @@ Next video (no completion) Opens the next file WITHOUT marking this one done.
 - **Progress line** — "Reviewed X of Y files | N confirmed scenes | time retained".
 - **Save line** — When the project was last saved and where.
 
+## 6. Selection rules (a / b / c / d)
 
+- **A and B both set** — Only the footage that's between starting point A and ending point B is transcoded, everything else is lost.
+- **A only** — Keep from A to the natural end of the video.
+- **B only** — Keep from the beginning (0:00) to B.
+- **Neither set** — The scene is rejected (a message explains).
+Start must be earlier than end, otherwise the scene is refused.
+You can add as many scenes per video as you like (repeat A, B, C).
+E ends current scene selection, but doesn't end processing of the video. So if you want to split one long file into numerous shorter files, mark points A and B, and after every start/ending point click E to finalize the scene, then select another scene.
 
+D confirms the whole video. If you press D with unconfirmed A/B times it
+asks whether to discard them. If you press D with no scenes it asks whether
+to mark the video "reviewed, nothing to keep".
+Completed videos can be reopened and corrected; pressing D again replaces the
+earlier selection with the latest one.
+Drafts and pending A/B times are saved automatically after every action, so
+closing the program (or a crash) does not lose work.
+
+DEFAULT HOTKEYS (global; work while PotPlayer is in front)
+
+- **Ctrl+Q = A (start)** - marks starting point A (video will be transcoded from this point)
+- **Ctrl+W = B (end)** - marks ending point B (video will be transcoded up to this point)
+- **Ctrl+E = C (end scene)** - finalizes A/B point selection for current scene, allows another scene to be selected
+**Ctrl+R = D (file complete + next)** - marks video as "done" as in "all scenes are selected" and autoplays next video in the playlist.
+  
+A short system sound plays when a hotkey action succeeds. By default the hotkeys are only active while PotPlayer or the review window has focus, so Ctrl+W, Ctrl+R and so on keep working normally in other programs.
+
+_Q+W+E+R keys have been selected for ergonomics, as it's pretty easy to click those buttons with left hand while holding CTRL and using the right hand to scroll through the video in PotPlayer_
+
+**_ALL HOTKEYS CAN BE RE-DEFINED IN THE SETTINGS MENU FOR CUSTOM CONTROL OPTIONS_**
+
+## 7. Settings window (button "settings..." in the review window)
+
+<img width="578" height="365" alt="image" src="https://github.com/user-attachments/assets/a096bd6a-695a-47b0-8e78-24fa9a3ab159" />
+
+Four shortcut boxes (A, B, C, D) Click a box and press the key combination you want. A modifier (Ctrl, Alt or Shift) is required unless you use an F-key. Two actions cannot share a shortcut. The program test-registers each shortcut and tells you if Windows or another program already owns it (for example AMD Radeon Software uses some Ctrl+Shift combinations), including the Windows error number.
+
+Reset to defaults Restores Ctrl+Q / W / E / R.
+
+PotPlayer Path to PotPlayerMini64.exe, with a "Browse" button.
+
+Default output format MKV, MP4, MOV or WebM. Used as the starting choice in the export dialog and the render window. MKV is the default. This choice is carried over to RenderWindow, so if different format is selected here (for example MP4) that format will be pre-selected in RenederQueue window (this can however be changed later in RenderQueue, the choice is not locked).
+
+Hotkeys are only active while PotPlayer or this window is focused On by default. Turn it off to make the
+hotkeys work system-wide.
+
+Save / Cancel
+
+Settings are saved in  %APPDATA%\VideoSceneReview\settings.json
+
+**_For more ergonomic button mapping custom control surfaces may work. Tourbox Elite Controller has been tested with custom button definitions via Tourbox Software, but other control surfaces (like [macropads](https://ae-pic-a1.aliexpress-media.com/kf/S9ed8ead26ae84c12aaee3c95ba5c21f0D.jpg)) have not been tested, though purely theoretically they should work_**
