@@ -408,14 +408,6 @@ If the exit code cannot be read, the program falls back to HandBrake's own
 "Encode done!" message. If success cannot be confirmed, the file is KEPT as a
 .partial for you to inspect. Only a confirmed real failure removes the partial.
 
-### 🚪 Closing the Window
-<img width="346" height="138" alt="image" src="https://github.com/user-attachments/assets/6771cba1-c4d7-4c5f-a8c3-bc2b5d779f7f" />
-
-> [!WARNING]
-> Closing is **blocked while a render is running**. Stop or abort the queue first.
-
-In the review app, the render window **hides instead of closing**, so a running queue is never lost.
-
 ---
 
 ## 11. OUTPUT NAMING AND CONTAINERS
@@ -438,53 +430,30 @@ at the moment the encode finishes.
 Containers offered (the ones HandBrakeCLI 1.10 lists): MKV (default), MP4, MOV,
 WebM.
 
-## 11. FILES THE APP CREATES AND WHERE
+## 12. FILES THE APP CREATES AND WHERE
 
-<source folder>\`VideoReviewProject.json`
-The review working file: confirmed scenes, drafts, pending times.
-Written after every action. Needed to continue or correct a review.
-<your chosen path>\VideoReviewExport_<date>_<time>.json
-The export for the server (section 7).
-<export>`.json.queue.json`
-Render job states, so the queue can resume after a restart. Reloading
-the same export restores Done and Failed jobs.
-<export>`.json.log.txt`
-Running log of the render window.
-<export>.json_logs\`job001.out.txt`,` job001.err.txt` ...
-HandBrake's own output for each job (progress and messages).
-`%APPDATA%\VideoSceneReview\settings.json`
-Review settings: hotkeys, PotPlayer path, default format, preset name,
-last export path.
-`%APPDATA%\VideoRenderQueue\settings.json`
-Render settings: folders, HandBrakeCLI path, preset file, extra
-options, low priority, keep awake, name text.
-`Deleting a settings.json` file restores that part's built-in defaults.
+``<source folder>\`VideoReviewProject.json`` - The review working file: confirmed scenes, drafts, pending times. Written after every action. Needed to continue or correct a review.
+``<your chosen path>\VideoReviewExport_<date>_<time>.json`` - The export for the server (section 7).
+``<export>`.json.queue.json`` - Render job states, so the queue can resume after a restart. Reloading the same export restores Done and Failed jobs.
+``<export>`.json.log.txt`` - Running log of the render window.
+``<export>.json_logs\`job001.out.txt`,` job001.err.txt` ...`` - HandBrake's own output for each job (progress and messages).
+`%APPDATA%\VideoSceneReview\settings.json` - Review settings: hotkeys, PotPlayer path, default format, preset name, last export path.
+`%APPDATA%\VideoRenderQueue\settings.json` - Render settings: folders, HandBrakeCLI path, preset file, extra options, low priority, keep awake, name text.
+`Deleting a settings.json` - file restores that part's built-in defaults.
 
-## 12. OPTIONS YOU CAN CHANGE IN THE CODE
+## 13. OPTIONS YOU CAN CHANGE IN THE CODE
 
-`Open Cepheus - Main Core.ps1` in Notepad (or any editor). Save it as UTF-8 and keep
-a copy of the original. Search for the names below.
+`Open Cepheus - Main Core.ps1` in Notepad (or any editor). Save it as UTF-8 and keep a copy of the original. Search for the names below.
 
-### Defaults Near The Top Of The Script
+**Defaults Near The Top Of The Script**
 
-$script:DefaultOutputFormat = "mkv"
-Default container. Use "mkv", "mp4", "mov" or "webm". A format saved in
-Settings overrides this.
-$script:OutputFormats
-The table of containers offered (Key, Label, HandBrake name, file
-extension). Add or remove rows to change what the drop-downs list.
-$script:PotPlayerExe
-Default PotPlayer location.
-$script:PresetName
-Default HandBrake preset name written into exports
-("Default File Reducer No Filter").
-$script:Extensions
-Video file types the review app scans for.
-$script:HotkeysEnabled
-Whether global hotkeys start switched on (true).
-$script:HotkeysOnlyInPlayer
-true = hotkeys only active while PotPlayer / this window has focus;
-false = system-wide.
+$script:DefaultOutputFormat = "mkv" - Default container. Use "mkv", "mp4", "mov" or "webm". A format saved in `Settings` overrides this.
+$script:OutputFormats -The table of containers offered (Key, Label, HandBrake name, file extension). Add or remove rows to change what the drop-downs list.
+$script:PotPlayerExe - Default PotPlayer location.
+$script:PresetName - Default HandBrake preset name written into exports ("Default File Reducer No Filter"). **Default preset is included in this repo**
+$script:Extensions - Video file types the review app scans for.
+$script:HotkeysEnabled - Whether global hotkeys start switched on (true).
+$script:HotkeysOnlyInPlayer - true = hotkeys only active while PotPlayer / this window has focus; false = system-wide.
 
 ### Default Hotkeys
 
