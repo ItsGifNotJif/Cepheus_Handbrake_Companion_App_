@@ -93,8 +93,8 @@ To process the files (on a separate rendering machine/file server, or on the sam
 11. Inspect the finished files yourself before deleting any originals.
 12. Back on the viewing PC press "Refresh (F5)" so the playlist only shows what is left. If you scan the same folder again with some files deleted already, those files will disappear from playlist to avoid errors.
     
- [Short tutorial video on app usage and workflow](https://www.youtube.com/watch?v=ZCIFIAOBhC4)
-
+** [Short tutorial video on app usage and workflow](https://www.youtube.com/watch?v=ZCIFIAOBhC4)**
+-
 
 ## 5. Review window
 
