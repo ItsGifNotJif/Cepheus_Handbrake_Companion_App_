@@ -10,17 +10,18 @@ _And yes I know there are probably other tools that do similar thing better, but
 2. [Requirements](#requirements)
 3. [Files and how to launch them](#files-and-how-to-launch-them)
 4. [Typical workflow, start to finish](#typical-workflow-start-to-finish)
-5. [REVIEW WINDOW (viewing PC): every button, field and list](#review-window-viewing-pc-every-button-field-and-list)
-6. [Selection rules (A / B / C / D)](#selection-rules-a--b--c--d)
-7. [Settings window](#settings-window)
-8. [Export dialog and the export file](#export-dialog-and-the-export-file)
-9. [RENDER QUEUE WINDOW (file server): every button and field](#render-queue-window-file-server-every-button-and-field)
-10. [How a scene becomes a HandBrake command](#how-a-scene-becomes-a-handbrake-command)
-11. [Output naming and containers](#output-naming-and-containers)
-12. [Files the app creates and where they live](#files-the-app-creates-and-where-they-live)
-13. [Options you can change in the code](#options-you-can-change-in-the-code)
-14. [Safety guarantees](#safety-guarantees)
-15. [Troubleshooting and known limits](#troubleshooting-and-known-limits)
+5. [Short tutorial video on app usage and workflow](#Short tutorial video on app usage and workflow)
+6. [REVIEW WINDOW (viewing PC): every button, field and list](#review-window-viewing-pc-every-button-field-and-list)
+7. [Selection rules (A / B / C / D)](#selection-rules-a--b--c--d)
+8. [Settings window](#settings-window)
+9. [Export dialog and the export file](#export-dialog-and-the-export-file)
+10. [RENDER QUEUE WINDOW (file server): every button and field](#render-queue-window-file-server-every-button-and-field)
+11. [How a scene becomes a HandBrake command](#how-a-scene-becomes-a-handbrake-command)
+12. [Output naming and containers](#output-naming-and-containers)
+13. [Files the app creates and where they live](#files-the-app-creates-and-where-they-live)
+14. [Options you can change in the code](#options-you-can-change-in-the-code)
+15. [Safety guarantees](#safety-guarantees)
+16. [Troubleshooting and known limits](#troubleshooting-and-known-limits)
 
 ## 1. What the app is for
 
@@ -93,7 +94,9 @@ To process the files (on a separate rendering machine/file server, or on the sam
 11. Inspect the finished files yourself before deleting any originals.
 12. Back on the viewing PC press "Refresh (F5)" so the playlist only shows what is left. If you scan the same folder again with some files deleted already, those files will disappear from playlist to avoid errors.
     
+## 5. Short tutorial video on app usage and workflow
 
+<iframe width="560" height="315" src="[https://www.youtube.com/embed/video-id](https://www.youtube.com/watch?v=ZCIFIAOBhC4)" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
 
 ## 5. Review window
 
@@ -380,6 +383,8 @@ On a failure it also shows HandBrake's last error text.
 > Closing is **blocked while a render is running**. Stop or abort the queue first.
 
 In the review app, the render window **hides instead of closing**, so a running queue is never lost.
+
+
 ---
 
 ## 10. HOW A SCENE BECOMES A HANDBRAKE COMMAND
@@ -387,7 +392,7 @@ In the review app, the render window **hides instead of closing**, so a running 
 For each scene the program runs HandBrakeCLI with these parts:
 - **[`--preset-import-file` "<preset file>"]** — only when a preset file is given
 - **-Z "<preset name>"** — your preset
--i "<source file on the server>"
+- i "<source file on the server>"
 - **-o "<output>.partial.<ext>"** — temporary name while encoding
 - **-f <container>** — av_mkv, av_mp4, av_mov or av_webm
 - **`--start-at` pts:<start*90>** — skipped if the scene starts at 0
@@ -487,22 +492,20 @@ THRESHOLDS AND BEHAVIOUR (search for the text shown)
 
 ### Naming Rules
 
-Function Get-OutputName builds the default names (base and
-base_part_N; "_(processed)" is the default of the render queue box). Function Apply-JobFormat adds the before/after text
-and the extension. Get-FreeName produces the _2, _3 collision names.
+Function `Get-OutputName` builds the default names (base and base_part_N; "_(processed)" is the default of the render queue box). 
+Function `Apply-JobFormat` adds the before/after text and the extension. 
+`Get-FreeName` produces the _2, _3 collision names.
 
 ### Player Interface (advanced)
-Get-PlayerValue reads PotPlayer with window messages 0x5004 (position) and
-0x5002 (duration). Open-InPlayer starts videos with /current and /seek=.
-These are the only places that depend on PotPlayer, which is where support
-for another player would be added.
+`Get-PlayerValue` reads PotPlayer with window messages 0x5004 (position) and 0x5002 (duration). Open-InPlayer starts videos with /current and /seek=.
+These are the only places that depend on PotPlayer, which is where support for another player could be added.
 
 ### App Name And Window Titles
 
-`Near the top of Cepheus - Main Core.ps1`:
-$script:AppName     main window title, message boxes, review console title
-$script:AppVersion  text after the name in the main title ("" = none)
-$script:RenderName  render window title, its message boxes, its console title
+Near the top of Cepheus - Main Core.ps1:
+`$script:AppName` - main window title, message boxes, review console title
+`$script:AppVersion` - text after the name in the main title ("" = none)
+`$script:RenderName` -  render window title, its message boxes, its console title
 The settings folder (`%APPDATA%\VideoSceneReview`) and the export file format
 name are internal and are deliberately not renamed.
 
@@ -529,7 +532,7 @@ line; closing the console window closes the app.
 Function Build-HbArgs assembles the command (section 9). Function
 Get-RangeArgs creates the start/stop values.
 
-## 13. SAFETY GUARANTEES
+## 14. SAFETY GUARANTEES
 
 - Source videos are only read, never changed, moved or deleted.
 - Output files are never overwritten; a free name is always chosen.
@@ -538,7 +541,7 @@ Get-RangeArgs creates the start/stop values.
 - The render queue state is saved after every job so it can resume.
 - Closing is blocked while an encode is running.
 
-## 14. TROUBLESHOOTING AND KNOWN LIMITS
+## 15. TROUBLESHOOTING AND KNOWN LIMITS
 
 - **"Preset not available"** — Export the preset from the HandBrake GUI (Presets > Export) and put the file in "Preset file".
 - **Hotkey cannot be assigned** — Another program owns it (AMD Radeon Software and screen recorders are common). Pick another.
