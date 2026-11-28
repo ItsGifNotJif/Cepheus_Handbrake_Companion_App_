@@ -96,7 +96,7 @@ To process the files (on a separate rendering machine/file server, or on the sam
     
 ## 5. Short tutorial video on app usage and workflow
 
-<iframe width="560" height="315" src="[https://www.youtube.com/embed/video-id](https://www.youtube.com/watch?v=ZCIFIAOBhC4)" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+[![Watch the video](https://youtube.com)](https://www.youtube.com/watch?v=ZCIFIAOBhC4)
 
 ## 5. Review window
 
