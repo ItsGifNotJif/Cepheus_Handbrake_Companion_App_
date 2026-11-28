@@ -373,6 +373,13 @@ The box at the bottom of the window shows:
 
 On a failure it also shows HandBrake's last error text.
 
+### 🚪 Closing the Window
+<img width="346" height="138" alt="image" src="https://github.com/user-attachments/assets/6771cba1-c4d7-4c5f-a8c3-bc2b5d779f7f" />
+
+> [!WARNING]
+> Closing is **blocked while a render is running**. Stop or abort the queue first.
+
+In the review app, the render window **hides instead of closing**, so a running queue is never lost.
 ---
 
 ## 10. HOW A SCENE BECOMES A HANDBRAKE COMMAND
