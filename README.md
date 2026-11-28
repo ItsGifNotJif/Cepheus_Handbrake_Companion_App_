@@ -228,3 +228,125 @@ Save / Cancel
 Settings are saved in  %APPDATA%\VideoSceneReview\settings.json
 
 **_For more ergonomic button mapping custom control surfaces may work. Tourbox Elite Controller has been tested with custom button definitions via Tourbox Software, but other control surfaces (like [macropads](https://ae-pic-a1.aliexpress-media.com/kf/S9ed8ead26ae84c12aaee3c95ba5c21f0D.jpg)) have not been tested, though purely theoretically they should work_**
+
+----
+
+## 7. EXPORT DIALOG AND THE EXPORT FILE
+
+Button "Export for server..." first checks every completed video: the source
+must still exist, every scene must have a start before its end, and so on.
+Videos not completed are left out (you are told how many). Overlapping scenes
+and scenes ending after the known video length produce warnings.
+Dialog fields
+- **Export file (.json)** — Where to save the export. Browse button available. You are asked before an existing file is replaced.
+- **HandBrake preset name** — Stored in the export. It must match a preset the server's HandBrakeCLI can find.
+- **Output format** — MKV / MP4 / MOV / WebM. Output names in the export get this extension.
+- **Export / Cancel**
+  
+The export file contains, per completed video: relative path, file name, size,
+modified time, duration, status, and every scene (number, start and end in
+milliseconds and as text, proposed output name). It also stores the preset
+name, container and naming rule. Paths are RELATIVE to the source folder, so
+the file works on the server even though the server's folder path is different. This is for cases where viewing PC and rendering PC are two separate machines.
+IMPORTANT: The export file is a snapshot made for the server. It is NOT the
+`same as VideoReviewProject.json`, which is the app's own working file
+(unfinished drafts, pending times, unreviewed videos). Always import the
+export file into the render window. Export file has title format similar to this: `VideoReviewExport_20261128_2317.json`
+
+## 8. RENDER QUEUE WINDOW
+
+**FIELDS (top to bottom)**
+
+<img width="1048" height="237" alt="image" src="https://github.com/user-attachments/assets/9716fdb9-2aeb-4bf5-b4a2-46f5cc0b36e8" />
+
+- **Export file (.json)** — The export to import. Browse, press Enter in the box,` or drag the .json` onto the window.
+- **Server source folder** — The folder that holds the videos ON THE SERVER. Pre-filled if the review PC's path also exists on this machine. Browse or drop a folder on the box.
+- **Output folder** — Where finished files are written. Never the source folder unless you confirm it. Created if missing. Finished files go directly in it (no subfolders).
+- **`HandBrakeCLI.exe`** — Path to HandBrakeCLI. Default: C:\Tools\HandBrakeCLI-1.10.1-win-x86_64\` HandBrakeCLI.exe`
+- **Preset file (optional)** —` A preset.json` exported from the HandBrake GUI (Presets > Export). If empty the program first looks for the preset built in to the CLI, then in the GUI's saved presets. Fill it in if validation says the preset is not available.
+- **Advanced: extra options** — Raw HandBrakeCLI options added AFTER everything else, so they override it. Pre-filled with `--previews` 2:0 which makes HandBrake decode only 2 preview frames while scanning the source (previews are not used by this app). This made scanning/start-up several times faster in testing. Older settings files get it added once automatically; delete it if you ever want the normal scan. Other example (test software encoding): -e x264 -q 22 `--encoder-preset` medium. Not related to naming.
+- **Output format** — MKV / MP4 / MOV / WebM. Follows the export file, can be overridden per run. Changing it renames the outputs and requires validating again. (WebM cannot hold H.264/AAC; you get a warning.)
+- **Video encoder** — Overrides the encoder in the preset: AMD VCE, NVIDIA NVENC or Intel QSV (H.264 or H.265), software x264, Auto-detect (tries NVENC, then QSV, then VCE), or "Preset's own encoder" for no override. Needs a matching GPU and current drivers. **When you press Validate, a 2-second test encode proves the choice works; if it fails the reason is shown and the queue is not started.** Default: AMD VCE - H.264.
+- **Quality (RF/CQ)** — Optional number sent as -q. Works the same as it does in Handbrake GUI. Controls Rate Factor for compression under Constant Quality. Lower numbers mean higher quality and larger file sizes. Ranges from 0 (highest quality/largest file) to 51 (lowest quality/smallest file)
+- **Parallel jobs** — 1 (default), 2, 3 or 4 HandBrake jobs at the same time. Important when using Hardware Encoder. While one job is scanning/seeking GPU is not utilized, this setting means while one job is seeking, other is encoding, so total time to process one batch of videos drops. All jobs share the same GPU, CPU and disk, so more is not always faster: try 2 first. Hardware encoders may limit simultaneous sessions (older NVIDIA drivers allow 3). With software x264 each job already uses many cores, so gains are small. Can be changed while the queue runs; it applies to the next job that starts. The CMD window then shows one combined status line (J3 43% | J4 Scanning... ).
+- **[ ] Low CPU priority** — Runs HandBrake at "Below Normal" priority so the server stays responsive and doesn't chug. On by default.
+- **Text before name** — Text placed in front of the default output name.
+- **Text after name** — Text placed after the default name, just before the extension. Letters, digits and symbols are accepted. Windows does not allow  \ / : * ? " < > |  in file names; those are replaced with "_" and validation warns.
+- **Example: ...** — Live preview of the first output name.
+
+### Buttons
+<img width="1026" height="43" alt="image" src="https://github.com/user-attachments/assets/2839e975-c3f1-4c71-a0bb-39ef26f93755" />
+
+- **Validate / build queue** - Checks everything (below) and prepares the queue.
+- **START queue** - Starts processing pending jobs one at a time. Enabled only after a successful validation.
+- **Stop after current job(s)** - Lets the running encode(s) finish, then stops.
+- **Abort running job(s)** — Stops all running encodes now (asks first). Partial files are discarded and the jobs go back to Pending.
+- **Retry failed jobs** — Turns every Failed job back into Pending.
+- [ ] Keep PC awake while rendering - Asks Windows not to sleep while the queue runs. OFF by default.
+
+### Validation Checks
+
+- HandBrakeCLI exists and its version is read (shown in the log).
+- Output folder exists/can be created and is writable.
+- The preset is available to HandBrakeCLI.
+- Each source file exists. Size must match the file you reviewed (different size = error, probably replaced). A different modified time is a warning.
+- Scene times are valid; scenes ending after the video length are warned.
+- Output names do not overwrite anything (see section 10).
+- Free space on the output drive. Under 2 GB free is an error. If the worst-case total exceeds free space you get a warning (real output is normally far smaller). Network output folders cannot be checked.
+- Very long output paths (over 240 characters) are warned.
+
+### The Job List
+
+Columns: #, Source file, Scene (n / total), Start, End, Length, Output file,
+Status, Progress / note. Status is Pending, Running, Done or Failed.
+Row colours: green = done, red = failed, blue = running.
+The summary line above the list counts jobs by status.
+The progress column shows the phase: "Scanning source...", "Starting
+(seeking to the start point)...", then percentage and ETA, then
+"Muxing (finalizing)...". The first two phases can take a minute or more.
+CMD WINDOW (the black console behind the program)
+Mirrors the log box with colours (green = done/OK, red = error, yellow =
+warning, cyan = job start). While a job runs it also shows:
+- the phase (Scanning source, Starting, Encoding, Muxing) with elapsed time,
+so you can see the app is alive during the long wait before 0%;
+- the key lines HandBrake itself writes (scan, encoder, errors), in grey,
+prefixed "hb>";
+- a progress bar with percentage and ETA, redrawn in place once a second.
+The CMD window title also shows the job number and percentage.
+To hide the grey HandBrake lines set $script:ConsoleVerbose = $false near the
+top of the render section; $script:HbShowRx is the filter for those lines.
+LOG BOX (bottom)
+Time-stamped events, the exact HandBrakeCLI command for every job, and
+results. On a failure it also shows HandBrake's last error text.
+
+### Closing The Window
+
+Blocked while a render is running (stop or abort first). In the review app
+the render window hides instead of closing, so a running queue is never lost.
+
+## 9. HOW A SCENE BECOMES A HANDBRAKE COMMAND
+
+For each scene the program runs HandBrakeCLI with these parts:
+- **[`--preset-import-file` "<preset file>"]** — only when a preset file is given
+- **-Z "<preset name>"** — your preset
+-i "<source file on the server>"
+- **-o "<output>.partial.<ext>"** — temporary name while encoding
+- **-f <container>** — av_mkv, av_mp4, av_mov or av_webm
+- **`--start-at` pts:<start*90>** — skipped if the scene starts at 0
+- **`--stop-at`** — pts:<(end-start)*90>           skipped if the scene runs to the end
+- **-e <encoder> `--encoder-profile` auto** — from the Video encoder drop-down
+`--encoder-level` auto `--encoder-preset` <p> (not added for "Preset's own encoder")
+- **-q <quality>** — only if Quality is filled in
+- **<advanced extra options>** — last, so they override the preset
+
+### Notes
+
+- Times use HandBrake's 90 kHz clock ("pts"): milliseconds x 90.
+- HandBrake's `--stop-at` is a DURATION counted from `--start-at`, so the program sends end minus start, not the end time.
+- A scene covering the whole video gets no start/stop arguments at all.
+- Because the video is re-encoded, cuts are not limited to keyframes.
+When HandBrake finishes cleanly the temporary file is renamed to its final name.
+If the exit code cannot be read, the program falls back to HandBrake's own
+"Encode done!" message. If success cannot be confirmed, the file is KEPT as a
+.partial for you to inspect. Only a confirmed real failure removes the partial.
+
