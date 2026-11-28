@@ -286,6 +286,8 @@ export file into the render window. Export file has title format similar to this
 
 ### Validation Checks
 
+<img width="196" height="45" alt="image" src="https://github.com/user-attachments/assets/1ed0e9f8-6bc3-420b-82a3-25de144f0c84" />
+
 - HandBrakeCLI exists and its version is read (shown in the log).
 - Output folder exists/can be created and is writable.
 - The preset is available to HandBrakeCLI.
@@ -295,58 +297,89 @@ export file into the render window. Export file has title format similar to this
 - Free space on the output drive. Under 2 GB free is an error. If the worst-case total exceeds free space you get a warning (real output is normally far smaller). Network output folders cannot be checked.
 - Very long output paths (over 240 characters) are warned.
 
-### The Job List
+### 📋 The Job List
 
-Columns: #, Source file, Scene (n / total), Start, End, Length, Output file,
-Status, Progress / note. Status is Pending, Running, Done or Failed.
-Row colours: green = done, red = failed, blue = running.
-The summary line above the list counts jobs by status.
-The progress column shows the phase: "Scanning source...", "Starting
-(seeking to the start point)...", then percentage and ETA, then
-"Muxing (finalizing)...". The first two phases can take a minute or more.
-CMD WINDOW (the black console behind the program)
-Mirrors the log box with colours (green = done/OK, red = error, yellow =
-warning, cyan = job start). While a job runs it also shows:
-- the phase (Scanning source, Starting, Encoding, Muxing) with elapsed time,
-so you can see the app is alive during the long wait before 0%;
-- the key lines HandBrake itself writes (scan, encoder, errors), in grey,
-prefixed "hb>";
-- a progress bar with percentage and ETA, redrawn in place once a second.
-The CMD window title also shows the job number and percentage.
-To hide the grey HandBrake lines set $script:ConsoleVerbose = $false near the
-top of the render section; $script:HbShowRx is the filter for those lines.
-LOG BOX (bottom)
-Time-stamped events, the exact HandBrakeCLI command for every job, and
-results. On a failure it also shows HandBrake's last error text.
+<img width="1060" height="260" alt="image" src="https://github.com/user-attachments/assets/6852d2e1-e563-40d7-ad78-7b841027b929" />
 
-### Closing The Window
+Every scene in the queue is one row in the list.
 
-Blocked while a render is running (stop or abort first). In the review app
-the render window hides instead of closing, so a running queue is never lost.
+| Column | Meaning |
+|---|---|
+| **#** | Job number |
+| **Source file** | The original video the scene is cut from |
+| **Scene (n / total)** | Which scene of that video this job is |
+| **Start** / **End** / **Length** | The scene's time range and duration |
+| **Output file** | The name the finished file will get |
+| **Status** | `Pending`, `Running`, `Done` or `Failed` |
+| **Progress / note** | Current phase, progress, or a short note |
 
-## 9. HOW A SCENE BECOMES A HANDBRAKE COMMAND
+The **summary line** above the list counts jobs by status.
 
-For each scene the program runs HandBrakeCLI with these parts:
-- **[`--preset-import-file` "<preset file>"]** — only when a preset file is given
-- **-Z "<preset name>"** — your preset
--i "<source file on the server>"
-- **-o "<output>.partial.<ext>"** — temporary name while encoding
-- **-f <container>** — av_mkv, av_mp4, av_mov or av_webm
-- **`--start-at` pts:<start*90>** — skipped if the scene starts at 0
-- **`--stop-at`** — pts:<(end-start)*90>           skipped if the scene runs to the end
-- **-e <encoder> `--encoder-profile` auto** — from the Video encoder drop-down
-`--encoder-level` auto `--encoder-preset` <p> (not added for "Preset's own encoder")
-- **-q <quality>** — only if Quality is filled in
-- **<advanced extra options>** — last, so they override the preset
+**Row colours**
 
-### Notes
+| Colour | Status |
+|:---:|---|
+| 🟢 Green | Done |
+| 🔴 Red | Failed |
+| 🔵 Blue | Running |
 
-- Times use HandBrake's 90 kHz clock ("pts"): milliseconds x 90.
-- HandBrake's `--stop-at` is a DURATION counted from `--start-at`, so the program sends end minus start, not the end time.
-- A scene covering the whole video gets no start/stop arguments at all.
-- Because the video is re-encoded, cuts are not limited to keyframes.
-When HandBrake finishes cleanly the temporary file is renamed to its final name.
-If the exit code cannot be read, the program falls back to HandBrake's own
-"Encode done!" message. If success cannot be confirmed, the file is KEPT as a
-.partial for you to inspect. Only a confirmed real failure removes the partial.
+#### ⏳ Progress phases
 
+The *Progress / note* column walks through these phases for every job:
+
+| # | You see | What is happening |
+|:---:|---|---|
+| 1 | `Scanning source...` | HandBrake is reading the source file |
+| 2 | `Starting (seeking to the start point)...` | HandBrake is positioning at the scene's start |
+| 3 | **Percentage + ETA** | The actual encoding |
+| 4 | `Muxing (finalizing)...` | The finished file is being written out |
+
+> [!NOTE]
+> The first two phases can take **a minute or more**, so a job sitting at 0% is normal.
+
+---
+
+### 🖥️ CMD Window
+
+The black console window behind the program mirrors the log box, in colour:
+
+| Colour | Meaning |
+|---|---|
+| 🟢 Green | Done / OK |
+| 🔴 Red | Error |
+| 🟡 Yellow | Warning |
+| 🔵 Cyan | Job start |
+| ⚪ Grey | Lines written by HandBrake itself, prefixed `hb>` |
+
+While a job is running it also shows:
+
+- **The current phase** (Scanning source, Starting, Encoding, Muxing) with elapsed time, so you can tell the app is alive during the long wait before 0%.
+- **Key HandBrake output** (scan, encoder, errors) in grey, prefixed `hb>`.
+- **A progress bar** with percentage and ETA, redrawn in place once a second.
+
+The CMD window title also shows the **job number and percentage**.
+
+> [!TIP]
+> To hide the grey HandBrake lines, set `$script:ConsoleVerbose = $false` near the top of the render section.
+> `$script:HbShowRx` is the filter that decides which HandBrake lines are shown.
+
+---
+
+### 📝 Log Box
+
+The box at the bottom of the window shows:
+
+- Time-stamped events
+- The **exact HandBrakeCLI command** for every job
+- Results
+
+On a failure it also shows HandBrake's last error text.
+
+---
+
+### 🚪 Closing the Window
+
+> [!WARNING]
+> Closing is **blocked while a render is running**. Stop or abort the queue first.
+
+In the review app, the render window **hides instead of closing**, so a running queue is never lost.
