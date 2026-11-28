@@ -1,9 +1,39 @@
-﻿# Video Scene Review - Version 3 (review + render queue in one app)
+﻿# Cepheus - Main Core - Version 3 (video scene review + render queue in one app)
 # Windows PowerShell 5.1 / Windows 10
 # Records KEEP-scene timestamps while you watch in PotPlayer. It never encodes, modifies or deletes videos.
 # Output: VideoReviewProject.json (in the source folder) + a portable export file for the file server.
 
 param([switch]$RenderOnly)   # -RenderOnly: open only the render-queue window (used on the file server)
+
+# ---------------- launch banner ----------------
+# Printed in the console (CMD) window the moment the app starts, before the slower parts load.
+$script:ShowBanner  = $true        # $false = no banner
+$script:BannerStyle = "unicode"    # "unicode" = box-drawing art (needs a console font that has those glyphs) | "ascii" = plain characters, works in any font
+$script:BannerColor = "Cyan"       # any console colour: Cyan, Green, Yellow, Magenta, White, Gray ...
+function Show-Banner {
+    if (-not $script:ShowBanner) { return }
+    $uni = @(
+        '┏━╸┏━╸┏━┓╻ ╻┏━╸╻ ╻┏━┓',
+        '┃  ┣╸ ┣━┛┣━┫┣╸ ┃ ┃┗━┓',
+        '┗━╸┗━╸╹  ╹ ╹┗━╸┗━┛┗━┛'
+    )
+    $asc = @(
+        '  ___  ___  ___  _  _  ___  _   _  ___',
+        ' / __|| __|| _ \| || || __|| | | |/ __|',
+        '| (__ | _| |  _/| __ || _| | |_| |\__ \',
+        ' \___||___||_|  |_||_||___| \___/ |___/'
+    )
+    # If this file was ever saved without its UTF-8 marker, the art above would be garbled, so use the plain version instead.
+    $lines = $asc
+    if ($script:BannerStyle -eq "unicode" -and (($uni -join "").IndexOf([char]0x00E2) -lt 0)) { $lines = $uni }
+    try {
+        Write-Host ""
+        foreach ($l in $lines) { Write-Host ("  " + $l) -ForegroundColor $script:BannerColor }
+        Write-Host ""
+        Write-Host "  Loading, please wait..." -ForegroundColor DarkGray
+    } catch {}
+}
+Show-Banner
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -63,6 +93,11 @@ public static class RenderApi {
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 # ---------------- configuration / state ----------------
+# ---- names shown to the person (safe to change; purely cosmetic) ----
+$script:AppName    = "Cepheus - Video Scene Review"      # main window title, message boxes, console window title
+$script:AppVersion = "Version 3"               # shown after the name in the main window title; "" = hide
+$script:RenderName = "Cepheus - Video Render Queue"            # render window title, its message boxes and its console window title
+# (Internal identifiers such as the settings folder and the export file format keep their old names so existing files stay compatible.)
 $script:SettingsPath   = Join-Path $env:APPDATA "VideoSceneReview\settings.json"
 $script:PotPlayerExe   = "C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe"
 $script:PresetName     = "Default File Reducer No Filter"
@@ -75,6 +110,7 @@ $script:OutputFormats  = @(
     [pscustomobject]@{ Key = "mov";  Label = "MOV";            HbFormat = "av_mov";  Ext = ".mov" },
     [pscustomobject]@{ Key = "webm"; Label = "WebM";           HbFormat = "av_webm"; Ext = ".webm" }
 )
+$script:IncludeSubfolders = $false   # also scan subfolders of the source folder (checkbox in the top bar; saved in settings)
 $script:DefaultOutputFormat = "mkv"   # <-- default output format: change it here, or in Settings (Settings wins once saved)
 $script:SourceFolder   = ""
 $script:ProjectPath    = ""
@@ -97,7 +133,7 @@ $script:LastExportPath = ""
 $script:GateSuspended  = $false
 
 # ---------------- helpers ----------------
-function Show-Msg([string]$Text, [string]$Title = "Video Scene Review", [string]$Icon = "Information") {
+function Show-Msg([string]$Text, [string]$Title = $script:AppName, [string]$Icon = "Information") {
     [System.Windows.Forms.MessageBox]::Show($Text, $Title, "OK", $Icon) | Out-Null
 }
 
@@ -127,8 +163,9 @@ function Get-FormatInfo([string]$Key) {
 
 function Get-OutputName([string]$Rel, [int]$Number, [int]$Count) {
     $base = [IO.Path]::GetFileNameWithoutExtension($Rel)
-    if ($Count -le 1) { return "${base}_(processed).mkv" }
-    return "${base}_part_${Number}(processed).mkv"
+    # No "(processed)" here any more: that text now comes from the render queue's "Text after name" box (pre-filled with _(processed)).
+    if ($Count -le 1) { return "${base}.mkv" }
+    return "${base}_part_${Number}.mkv"
 }
 
 # ---------------- settings and hotkeys ----------------
@@ -169,6 +206,7 @@ function Load-Settings {
         if ($s.PotPlayerExe) { $script:PotPlayerExe = [string]$s.PotPlayerExe }
         if ($s.PresetName) { $script:PresetName = [string]$s.PresetName }
         if ($s.LastExportPath) { $script:LastExportPath = [string]$s.LastExportPath }
+        if ($null -ne $s.IncludeSubfolders) { $script:IncludeSubfolders = [bool]$s.IncludeSubfolders }
         if ($s.DefaultOutputFormat -and @($script:OutputFormats | Where-Object { $_.Key -eq [string]$s.DefaultOutputFormat }).Count -gt 0) { $script:DefaultOutputFormat = [string]$s.DefaultOutputFormat }
     } catch {}
 }
@@ -185,6 +223,7 @@ function Save-Settings {
             PresetName     = $script:PresetName
             LastExportPath = $script:LastExportPath
             DefaultOutputFormat = $script:DefaultOutputFormat
+            IncludeSubfolders = $script:IncludeSubfolders
             Hotkeys        = @($script:Hotkeys | ForEach-Object { [ordered]@{ Action = $_.Action; Mods = $_.Mods; Vk = $_.Vk } })
         }
         [System.IO.File]::WriteAllText($script:SettingsPath, ($obj | ConvertTo-Json -Depth 5), [System.Text.UTF8Encoding]::new($false))
@@ -365,7 +404,7 @@ function Refresh-Scenes {
         else                  { $list = @($r.DraftScenes);      $status = "draft" }
         $i = 1
         foreach ($s in @($list | Sort-Object StartMs)) {
-            $item = New-Object System.Windows.Forms.ListViewItem([IO.Path]::GetFileName($rel))
+            $item = New-Object System.Windows.Forms.ListViewItem($rel)
             [void]$item.SubItems.Add([string]$i)
             [void]$item.SubItems.Add((Format-Time $s.StartMs))
             [void]$item.SubItems.Add((Format-Time $s.EndMs))
@@ -392,8 +431,7 @@ function Refresh-Playlist {
         elseif ($r.Completed) { $n = @($r.Scenes).Count }
         else { $n = @($r.DraftScenes).Count }
         $mark = if ($r.Completed) { "[done]" } else { "[    ]" }
-        $leaf = [IO.Path]::GetFileName($rel)
-        [void]$lstFiles.Items.Add("$mark  $leaf   ($n)")
+        [void]$lstFiles.Items.Add("$mark  $rel   ($n)")
     }
     if ($script:CurrentRel) {
         $idx = [array]::IndexOf($script:Playlist, $script:CurrentRel)
@@ -427,11 +465,25 @@ function Load-Video([string]$Rel, $SeekMs = $null, [bool]$Launch = $true) {
     $script:PendingStart = $r.PendingStart
     $script:PendingEnd   = $r.PendingEnd
     $script:LastDurationMs = 0
-    $lblCurrent.Text  = [IO.Path]::GetFileName($Rel)
+    $lblCurrent.Text  = $Rel
     $lblFullPath.Text = $full
     $lblPlayer.Text   = "Waiting for PotPlayer..."
     Refresh-All
     if ($Launch) { Open-InPlayer $full $SeekMs }
+}
+
+# Lists the supported videos in a folder. Each result has Rel (path relative to the folder; just the file name at top level) and Info (the FileInfo).
+function Get-SourceFiles([string]$Folder, [bool]$Recurse) {
+    if ($Recurse) { $raw = @(Get-ChildItem -LiteralPath $Folder -File -Recurse -ErrorAction SilentlyContinue) }   # unreadable subfolders are skipped
+    else { $raw = @(Get-ChildItem -LiteralPath $Folder -File -ErrorAction Stop) }
+    $list = New-Object System.Collections.ArrayList
+    foreach ($f in $raw) {
+        if ($script:Extensions -notcontains $f.Extension.ToLowerInvariant()) { continue }
+        $rel = $f.FullName.Substring($Folder.Length).TrimStart('\')
+        if ($Recurse -and $rel -match '(^|\\)(\$RECYCLE\.BIN|System Volume Information)\\') { continue }
+        [void]$list.Add([pscustomobject]@{ Rel = $rel; Info = $f })
+    }
+    return @($list | Sort-Object Rel)
 }
 
 function Open-SourceFolder([string]$Folder) {
@@ -439,11 +491,10 @@ function Open-SourceFolder([string]$Folder) {
     if ($Folder.Length -gt 3) { $Folder = $Folder.TrimEnd('\') }
     if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { Show-Msg "That folder is not accessible:`r`n$Folder" "Folder not found" "Warning"; return }
     try {
-        $files = @(Get-ChildItem -LiteralPath $Folder -File -ErrorAction Stop |
-            Where-Object { $script:Extensions -contains $_.Extension.ToLowerInvariant() } | Sort-Object Name)
+        $files = @(Get-SourceFiles $Folder $script:IncludeSubfolders)
     } catch { Show-Msg "Could not read the folder:`r`n$($_.Exception.Message)" "Folder error" "Error"; return }
     if ($files.Count -eq 0) {
-        Show-Msg "No supported video files were found directly inside this folder. Subfolders are not scanned." "No videos"
+        Show-Msg $(if ($script:IncludeSubfolders) { "No supported video files were found in this folder or its subfolders." } else { "No supported video files were found directly inside this folder. Tick `"Include subfolders`" to search subfolders too." }) "No videos"
         return
     }
     if ($script:CurrentRel) { Persist-Draft }
@@ -483,11 +534,11 @@ function Open-SourceFolder([string]$Folder) {
             $script:ProjectRecords = @{}
         }
     }
-    $script:Playlist = @($files | ForEach-Object { $_.Name })
+    $script:Playlist = @($files | ForEach-Object { $_.Rel })
     foreach ($f in $files) {
-        $r = Get-Record $f.Name
-        $r.SizeBytes = $f.Length
-        $r.ModifiedUtc = $f.LastWriteTimeUtc.ToString("o")
+        $r = Get-Record $f.Rel
+        $r.SizeBytes = $f.Info.Length
+        $r.ModifiedUtc = $f.Info.LastWriteTimeUtc.ToString("o")
     }
     $lblFolder.Text = $Folder
     Save-Project
@@ -604,20 +655,19 @@ function Refresh-SourceFolder {
         Show-Msg ("The source folder is not accessible:`r`n" + $script:SourceFolder) "Refresh" "Warning"; return
     }
     try {
-        $files = @(Get-ChildItem -LiteralPath $script:SourceFolder -File -ErrorAction Stop |
-            Where-Object { $script:Extensions -contains $_.Extension.ToLowerInvariant() } | Sort-Object Name)
+        $files = @(Get-SourceFiles $script:SourceFolder $script:IncludeSubfolders)
     } catch { Show-Msg ("Could not read the folder:`r`n" + $_.Exception.Message) "Refresh" "Error"; return }
 
     if ($script:CurrentRel) { Persist-Draft }
     $old = @($script:Playlist)
-    $new = @($files | ForEach-Object { $_.Name })
+    $new = @($files | ForEach-Object { $_.Rel })
     $removed = @($old | Where-Object { $new -notcontains $_ })
     $added   = @($new | Where-Object { $old -notcontains $_ })
     $lostDrafts = @($removed | Where-Object { $r = Get-Record $_; (-not $r.Completed) -and (@($r.DraftScenes).Count -gt 0) })
     $prev = $script:CurrentRel
 
     $script:Playlist = $new
-    foreach ($f in $files) { $r = Get-Record $f.Name; $r.SizeBytes = $f.Length; $r.ModifiedUtc = $f.LastWriteTimeUtc.ToString("o") }
+    foreach ($f in $files) { $r = Get-Record $f.Rel; $r.SizeBytes = $f.Info.Length; $r.ModifiedUtc = $f.Info.LastWriteTimeUtc.ToString("o") }
     Save-Project
     $msg = "Refreshed: " + $new.Count + " files left (" + $removed.Count + " gone, " + $added.Count + " new)"
 
@@ -728,6 +778,7 @@ function Export-Project {
     $export = [ordered]@{
         Format           = "VideoSceneReviewExport"
         Version          = 1
+        NamingVersion    = 2          # 2 = names carry no "(processed)"; the render queue adds it
         ExportedAt       = (Get-Date).ToString("o")
         ReviewComputer   = $env:COMPUTERNAME
         ReviewSourceRoot = $script:SourceFolder   # informational only; the server maps its own root
@@ -737,7 +788,7 @@ function Export-Project {
             PresetName   = $script:PresetName
             NeverOverwriteOutputs = $true
             OutputFolder = "Default HandBrake output folder (no subfolders)"
-            Naming       = "One scene: base_(processed).ext ; several: base_part_N(processed).ext, chronological"
+            Naming       = "One scene: base.ext ; several: base_part_N.ext, chronological (the render queue adds its own text before/after the name)"
         }
         Files            = $files
     }
@@ -971,7 +1022,7 @@ Load-Settings
 $script:HotWin = New-Object HotKeyWindow
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "Video Scene Review - Version 3"
+$form.Text = $script:AppName + $(if ($script:AppVersion) { " - " + $script:AppVersion } else { "" })
 $form.StartPosition = "CenterScreen"
 $form.ClientSize = New-Object System.Drawing.Size(1160, 770)
 $form.MinimumSize = New-Object System.Drawing.Size(1000, 700)
@@ -990,7 +1041,9 @@ function New-Ctl($Type, [string]$Text, [int]$X, [int]$Y, [int]$W, [int]$H, [stri
 }
 
 $btnFolder   = New-Ctl System.Windows.Forms.Button "Select source folder..." 12 12 180 32
-$lblFolder   = New-Ctl System.Windows.Forms.Label "No source folder selected - choose one, or drag a folder onto this window" 316 18 388 24 "Top, Left, Right"
+$chkSub      = New-Ctl System.Windows.Forms.CheckBox "Include subfolders" 316 19 150 22
+$chkSub.Checked = $script:IncludeSubfolders
+$lblFolder   = New-Ctl System.Windows.Forms.Label "No source folder selected - choose one, or drag a folder onto this window" 470 18 234 24 "Top, Left, Right"
 $lblFolder.AutoEllipsis = $true
 $btnExport   = New-Ctl System.Windows.Forms.Button "Export for server..." 872 12 150 32 "Top, Right"
 $btnSettings = New-Ctl System.Windows.Forms.Button "Settings..." 1034 12 114 32 "Top, Right"
@@ -1096,6 +1149,11 @@ $lstFiles.Add_DoubleClick({
     }
 })
 $chkTop.Add_CheckedChanged({ $form.TopMost = $chkTop.Checked })
+$chkSub.Add_CheckedChanged({
+    $script:IncludeSubfolders = $chkSub.Checked
+    Save-Settings
+    if ($script:SourceFolder) { Refresh-SourceFolder }   # rescan the open folder right away
+})
 $chkHot.Add_CheckedChanged({
     $script:HotkeysEnabled = $chkHot.Checked
     Save-Settings
@@ -1159,7 +1217,7 @@ $gateTimer.Start()
 
 $form.Add_FormClosing({
     if ($script:Running) {
-        Show-Msg "A render is in progress in the Render queue window. Stop or abort it before closing." "Render queue" "Warning"
+        Show-Msg "A render is in progress in the Render queue window. Stop or abort it before closing." $script:RenderName "Warning"
         $_.Cancel = $true; return
     }
     $timer.Stop(); $gateTimer.Stop()
@@ -1190,7 +1248,8 @@ $script:S = [ordered]@{
     LowPriority = $true
     KeepAwake  = $false
     NamePrefix = ""
-    NameSuffix = ""
+    NameSuffix = ""             # pre-filled with _(processed) on first run by the one-time step below
+    Migrated3  = $false
 }
 $script:AwakeOn = $false
 $script:ExportPath = ""; $script:Export = $null; $script:QueuePath = ""; $script:LogPath = ""; $script:LogDir = ""
@@ -1438,13 +1497,15 @@ function Load-Export([string]$Path) {
         if ($scenes.Count -eq 0) { $noScene++; continue }
         foreach ($s in $scenes) {
             $id++
+            $bn = [string]$s.OutputName
+            if (-not $x.NamingVersion) { $bn = $bn -replace '_?\(processed\)(?=\.[^.]+$)', '' }   # export made by an older version: drop the baked-in text so it is not added twice
             [void]$script:Jobs.Add([pscustomobject]@{
                 Id = $id; Key = ("" + $f.RelativePath + "|" + $s.Number + "|" + $s.StartMs + "|" + $s.EndMs)
                 RelativePath = [string]$f.RelativePath; FileName = [string]$f.FileName
                 Number = [int]$s.Number; Count = $scenes.Count
                 StartMs = [double]$s.StartMs; EndMs = [double]$s.EndMs
                 DurationMs = $f.DurationMs; SizeBytes = $f.SizeBytes; ModifiedUtc = $f.ModifiedUtc
-                BaseName = [string]$s.OutputName; ProposedName = [string]$s.OutputName; SrcPath = ""; PlannedName = [string]$s.OutputName
+                BaseName = $bn; ProposedName = $bn; SrcPath = ""; PlannedName = $bn
                 Status = "Pending"; OutputName = ""; Note = ""
             })
         }
@@ -1711,7 +1772,7 @@ function Update-Console {
     }
     $el = Format-Elapsed ((Get-Date) - ($script:Active | Sort-Object Start | Select-Object -First 1).Start)
     Show-ConStatus ("  " + ($parts -join "  |  ") + "  | done " + $done + "/" + $script:Jobs.Count + "  elapsed " + $el)
-    try { $Host.UI.RawUI.WindowTitle = "Render: " + $script:Active.Count + " running, " + $done + "/" + $script:Jobs.Count + " done" } catch {}
+    try { $Host.UI.RawUI.WindowTitle = $script:RenderName + ": " + $script:Active.Count + " running, " + $done + "/" + $script:Jobs.Count + " done" } catch {}
 }
 
 function Remove-Partial([string]$Path) {
@@ -1850,8 +1911,13 @@ if (-not $script:S.Migrated2) {
     if ($script:S.ExtraArgs -notmatch '--previews') { $script:S.ExtraArgs = ("--previews 2:0 " + $script:S.ExtraArgs).Trim() }
     $script:S.Migrated2 = $true; Rq-SaveSettings
 }
+# one-time: "(processed)" used to be fixed in the file names; it is now the editable default of "Text after name"
+if (-not $script:S.Migrated3) {
+    if (-not $script:S.NameSuffix) { $script:S.NameSuffix = "_(processed)" }
+    $script:S.Migrated3 = $true; Rq-SaveSettings
+}
 $rqForm = New-Object System.Windows.Forms.Form
-$rqForm.Text = "Render queue - encode the exported scenes with HandBrakeCLI (run on the file server)"
+$rqForm.Text = $script:RenderName + " - encode the exported scenes with HandBrakeCLI (run on the file server)"
 $rqForm.StartPosition = "CenterScreen"
 $rqForm.ClientSize = New-Object System.Drawing.Size(1180, 780)
 $rqForm.MinimumSize = New-Object System.Drawing.Size(1000, 640)
@@ -1894,6 +1960,7 @@ $rqForm.Controls.Add($rqCmbFmt)
 $txtPrefix = Rq-NewCtl System.Windows.Forms.TextBox $script:S.NamePrefix 186 204 200 26
 [void](Rq-NewCtl System.Windows.Forms.Label "Text after name" 400 208 110 22)
 $txtSuffix = Rq-NewCtl System.Windows.Forms.TextBox $script:S.NameSuffix 512 204 200 26
+$rqTip.SetToolTip($txtSuffix, "Added after the original name, before the extension. Pre-filled with _(processed); change or clear it as you like.")
 $lblNameEx = Rq-NewCtl System.Windows.Forms.Label "Example: (load an export file)" 724 208 444 22 "Top, Left, Right"
 $lblNameEx.ForeColor = [System.Drawing.Color]::DimGray; $lblNameEx.AutoEllipsis = $true
 $txtPrefix.Add_TextChanged({ Apply-JobFormat; $script:Validated = $false; Update-Summary })
@@ -2006,7 +2073,7 @@ foreach ($tb in @($txtRoot, $txtOut)) {
 
 $rqForm.Add_FormClosing({
     if ($script:Running) {
-        Show-Msg "A render is in progress. Use 'Stop after current job' or 'Abort current job' first." "Render queue" "Warning"
+        Show-Msg "A render is in progress. Use 'Stop after current job(s)' or 'Abort running job(s)' first." $script:RenderName "Warning"
         $_.Cancel = $true; return
     }
     Read-Fields
@@ -2022,13 +2089,16 @@ function Show-RenderWindow {
 
 
 # ---------------- start ----------------
+try { $Host.UI.RawUI.WindowTitle = $script:AppName } catch {}   # console window title for the review app
 if ($RenderOnly) {
-    try { $Host.UI.RawUI.WindowTitle = "Video Render Queue" } catch {}
-    Write-Con "Video Render Queue - this window shows what the app is doing. Leave it open while rendering." "White"
+    try { $Host.UI.RawUI.WindowTitle = $script:RenderName } catch {}
+    Write-Con ($script:RenderName + " - this window shows what the app is doing. Leave it open while rendering.") "White"
     Write-Con "Use the program window: 1. Validate / build queue, then 2. START queue." "DarkGray"
     $script:HotkeysEnabled = $false      # no review hotkeys on the file server
     $script:RqReallyClose = $true
     [void]$rqForm.ShowDialog()
 } else {
+    Write-Con ($script:AppName + $(if ($script:AppVersion) { " - " + $script:AppVersion } else { "" }) + " - this window shows what the app is doing.") "White"
+    Write-Con "You can minimise this window, but closing it closes the app." "DarkGray"
     [void]$form.ShowDialog()
 }

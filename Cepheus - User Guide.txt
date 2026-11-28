@@ -1,5 +1,5 @@
 ==============================================================================
- VIDEO SCENE REVIEW  -  USER GUIDE AND CONFIGURATION REFERENCE
+ CEPHEUS  -  USER GUIDE AND CONFIGURATION REFERENCE
  (Version 3: review app + render queue in one script)
 ==============================================================================
 
@@ -45,11 +45,13 @@ Original videos are only ever READ. The app never modifies or deletes them.
  2. FILES AND HOW TO LAUNCH THEM
 ==============================================================================
 
-  VideoSceneReview.ps1        The one and only program (both halves).
-  Run-VideoSceneReview.cmd    Starts the REVIEW window. Use on the viewing PC.
-  Run-VideoRenderQueue.cmd    Starts the script with the -RenderOnly switch,
-                              which opens straight into the RENDER QUEUE
-                              window. Use on the file server.
+  Cepheus - Main Core.ps1
+      The one and only program (both halves).
+  Cepheus - Video Scene Review.cmd
+      Starts the REVIEW window. Use on the viewing PC.
+  Cepheus - Video Render Queue.cmd
+      Starts the script with the -RenderOnly switch, which opens straight
+      into the RENDER QUEUE window. Use on the file server.
 
 Keep the .ps1 and its .cmd file in the same folder. Double-click the .cmd.
 The review window also has a "Render queue..." button, so the render half can
@@ -64,7 +66,7 @@ half needs PotPlayer. The render half needs HandBrakeCLI and your preset.
 ==============================================================================
 
 On the viewing PC
-  1. Start Run-VideoSceneReview.cmd.
+  1. Start Cepheus - Video Scene Review.cmd.
   2. Click "Select source folder..." (or drag a folder onto the window).
      Local folders, network (UNC) paths and mapped drives all work.
   3. Watch in PotPlayer. For every scene to keep: press A at the start,
@@ -74,7 +76,7 @@ On the viewing PC
      Choose where to save the .json file, the preset name and the format.
 
 On the file server
-  6. Copy or point to the export .json file. Start Run-VideoRenderQueue.cmd.
+  6. Copy or point to the export .json file. Start Cepheus - Video Render Queue.cmd.
   7. Choose the export file, the server's local source folder and an output
      folder. Click "1. Validate / build queue".
   8. Click "2. START queue". Leave the window open. Disconnect (do not sign
@@ -89,12 +91,26 @@ On the file server
 ==============================================================================
 
 TOP BAR
-  Select source folder...   Pick the folder with the videos to review. Only
-                            the top level of the folder is scanned (not
-                            subfolders). Supported types: mp4, mkv, avi, mov,
+  Select source folder...   Pick the folder with the videos to review. By
+                            default only the top level is scanned; tick
+                            "Include subfolders" to scan below it too.
+                            Supported types: mp4, mkv, avi, mov,
                             wmv, m4v, mpg, mpeg, ts, m2ts, webm, flv, vob, 3gp.
                             Opening a folder resumes at the first video that
                             is not yet marked complete.
+  [ ] Include subfolders    Also scans every subfolder of the source folder
+                            (the setting is remembered). Files are then listed
+                            with their relative path, e.g. Season1\ep01.mp4.
+                            Ticking or unticking rescans the open folder at
+                            once; reviewed work is kept in the project file
+                            even for files that drop out of the list. The
+                            Recycle Bin and System Volume Information folders
+                            are skipped, unreadable subfolders are ignored.
+                            Notes: the render queue's "Server source folder"
+                            must be the matching top folder, since each job
+                            keeps its relative path. Files with the same name in
+                            different subfolders get output names ending _2, _3
+                            so nothing is overwritten.
   Refresh (F5)              Rescans the same folder and rebuilds the playlist
                             from the files that are still there. Deleted files
                             drop out, new files appear. If the open video is
@@ -410,9 +426,14 @@ If the exit code cannot be read, the program falls back to HandBrake's own
 ==============================================================================
 
 Default names
-  One scene (or whole video):   <original name>_(processed).<ext>
-  Several scenes from a video:  <original name>_part_1(processed).<ext>
-                                <original name>_part_2(processed).<ext> ...
+  One scene (or whole video):   <original name>.<ext>
+  Several scenes from a video:  <original name>_part_1.<ext>
+                                <original name>_part_2.<ext> ...
+  The render queue then adds its "Text before name" / "Text after name". "Text
+  after name" is pre-filled with _(processed), so by default the results are
+    <original name>_(processed).<ext>   and   <original name>_part_1_(processed).<ext>
+  Clear or change that box for other naming. Exports made by an older version
+  already contain "(processed)"; it is removed on import so it is not doubled.
   Scene numbers follow time order within the video.
 
 With the text fields:
@@ -457,7 +478,7 @@ Deleting a settings.json file restores that part's built-in defaults.
  12. OPTIONS YOU CAN CHANGE IN THE CODE
 ==============================================================================
 
-Open VideoSceneReview.ps1 in Notepad (or any editor). Save it as UTF-8 and keep
+Open Cepheus - Main Core.ps1 in Notepad (or any editor). Save it as UTF-8 and keep
 a copy of the original. Search for the names below.
 
 DEFAULTS NEAR THE TOP OF THE SCRIPT
@@ -516,8 +537,8 @@ THRESHOLDS AND BEHAVIOUR (search for the text shown)
                                   differs" warning
 
 NAMING RULES
-  Function Get-OutputName builds the default names ("_(processed)" and
-  "_part_N(processed)"). Function Apply-JobFormat adds the before/after text
+  Function Get-OutputName builds the default names (base and
+  base_part_N; "_(processed)" is the default of the render queue box). Function Apply-JobFormat adds the before/after text
   and the extension. Get-FreeName produces the _2, _3 collision names.
 
 PLAYER INTERFACE (advanced)
@@ -525,6 +546,26 @@ PLAYER INTERFACE (advanced)
   0x5002 (duration). Open-InPlayer starts videos with /current and /seek=.
   These are the only places that depend on PotPlayer, which is where support
   for another player would be added.
+
+APP NAME AND WINDOW TITLES
+  Near the top of Cepheus - Main Core.ps1:
+    $script:AppName     main window title, message boxes, review console title
+    $script:AppVersion  text after the name in the main title ("" = none)
+    $script:RenderName  render window title, its message boxes, its console title
+  The settings folder (%APPDATA%\VideoSceneReview) and the export file format
+  name are internal and are deliberately not renamed.
+
+LAUNCH BANNER (console window)
+  Near the top of Cepheus - Main Core.ps1, right after the param line:
+    $script:ShowBanner   $true = print the banner at start-up; $false = off
+    $script:BannerStyle  "unicode" = the box-drawing art; "ascii" = plain
+                         characters that work in any console font
+    $script:BannerColor  console colour name (Cyan, Green, Yellow, Magenta ...)
+  The art itself is the $uni (box-drawing) and $asc (plain) lines inside
+  function Show-Banner. If the script is ever saved without its UTF-8 BOM the
+  app switches to the plain version automatically instead of showing garbage.
+  After loading, both the review and render consoles print a short status
+  line; closing the console window closes the app.
 
 VIDEO ENCODERS
   $script:Encoders    Table of drop-down choices (HandBrake -e name and the
@@ -564,6 +605,9 @@ HANDBRAKE ARGUMENTS
   PotPlayer"                    PotPlayer was closed. Use "Reopen in PotPlayer".
   Red "different file" warning  PotPlayer's title does not contain the file
                                 name. Press "Reopen in PotPlayer".
+  Banner shows squares or "?"   The console font has no glyphs for the
+                                box-drawing art. Set $script:BannerStyle to
+                                "ascii", or choose another console font.
   Long wait at 0.00%            HandBrake is scanning the source and seeking to
                                 the start point. This can take a minute or more.
   Job shows Failed              Open the log box and the job's .err.txt file in
@@ -571,7 +615,7 @@ HANDBRAKE ARGUMENTS
                                 "Retry failed jobs".
 
 Known limits
-  - Only the top level of the source folder is scanned (no subfolders).
+  - Subfolders are scanned only when "Include subfolders" is ticked.
   - PotPlayer is the only supported player at present.
   - Only the first drop is used if several folders are dropped at once.
   - The program was developed without running on the target machines; report
