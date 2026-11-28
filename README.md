@@ -335,13 +335,14 @@ The *Progress / note* column walks through these phases for every job:
 | 4 | `Muxing (finalizing)...` | The finished file is being written out |
 
 > [!NOTE]
-> The first two phases can take **a minute or more**, so a job sitting at 0% is normal.
+> The first two phases (scanning and seeking) can take **a minute or more**, so a job sitting at 0% is normal. Reducing previews to 2:0 accelerated this time significantly, other optimizations may also be possible.
 
 ---
 
 ### 🖥️ CMD Window
 
 The black console window behind the program mirrors the log box, in colour:
+<img width="883" height="463" alt="image" src="https://github.com/user-attachments/assets/241d87aa-613e-4349-afa7-e4dd2b4f0eec" />
 
 | Colour | Meaning |
 |---|---|
@@ -359,13 +360,10 @@ While a job is running it also shows:
 
 The CMD window title also shows the **job number and percentage**.
 
-> [!TIP]
-> To hide the grey HandBrake lines, set `$script:ConsoleVerbose = $false` near the top of the render section.
-> `$script:HbShowRx` is the filter that decides which HandBrake lines are shown.
-
 ---
 
 ### 📝 Log Box
+<img width="1059" height="164" alt="image" src="https://github.com/user-attachments/assets/a7c653a8-12c0-4642-a205-abdcd054f5b8" />
 
 The box at the bottom of the window shows:
 
@@ -377,9 +375,207 @@ On a failure it also shows HandBrake's last error text.
 
 ---
 
+## 10. HOW A SCENE BECOMES A HANDBRAKE COMMAND
+
+For each scene the program runs HandBrakeCLI with these parts:
+- **[`--preset-import-file` "<preset file>"]** — only when a preset file is given
+- **-Z "<preset name>"** — your preset
+-i "<source file on the server>"
+- **-o "<output>.partial.<ext>"** — temporary name while encoding
+- **-f <container>** — av_mkv, av_mp4, av_mov or av_webm
+- **`--start-at` pts:<start*90>** — skipped if the scene starts at 0
+- **`--stop-at`** — pts:<(end-start)*90>           skipped if the scene runs to the end
+- **-e <encoder> `--encoder-profile` auto** — from the Video encoder drop-down
+`--encoder-level` auto `--encoder-preset` <p> (not added for "Preset's own encoder")
+- **-q <quality>** — only if Quality is filled in
+- **<advanced extra options>** — last, so they override the preset
+
+### Notes
+
+- Times use HandBrake's 90 kHz clock ("pts"): milliseconds x 90.
+- HandBrake's `--stop-at` is a DURATION counted from `--start-at`, so the program sends end minus start, not the end time.
+- A scene covering the whole video gets no start/stop arguments at all.
+- Because the video is re-encoded, cuts are not limited to keyframes.
+When HandBrake finishes cleanly the temporary file is renamed to its final name.
+If the exit code cannot be read, the program falls back to HandBrake's own
+"Encode done!" message. If success cannot be confirmed, the file is KEPT as a
+.partial for you to inspect. Only a confirmed real failure removes the partial.
+
 ### 🚪 Closing the Window
+<img width="346" height="138" alt="image" src="https://github.com/user-attachments/assets/6771cba1-c4d7-4c5f-a8c3-bc2b5d779f7f" />
 
 > [!WARNING]
 > Closing is **blocked while a render is running**. Stop or abort the queue first.
 
 In the review app, the render window **hides instead of closing**, so a running queue is never lost.
+
+---
+
+## 11. OUTPUT NAMING AND CONTAINERS
+
+Default names: 
+- **One scene (or whole video):** — <original name>.<ext> - If video is processed completely unchanged, or if just one scene is selected the original file name remains unchanged
+- **Several scenes from a video:** — <original name>_part_1.<ext> <original name>_part_2.<ext> ... - files get automatically renamed with incremental numbers
+  
+The render queue then adds its "Text before name" / "Text after name". 
+Clear or change that box for other naming.
+Scene numbers follow time order within the video.
+With the text fields:
+<text before><default name without extension><text after>.<ext>
+
+## Collisions
+
+An existing file is **_never_** overwritten. If a name is taken the next free name
+is used: name.mkv, name_2.mkv, name_3.mkv and so on. The name is re-checked
+at the moment the encode finishes.
+Containers offered (the ones HandBrakeCLI 1.10 lists): MKV (default), MP4, MOV,
+WebM.
+
+## 11. FILES THE APP CREATES AND WHERE
+
+<source folder>\`VideoReviewProject.json`
+The review working file: confirmed scenes, drafts, pending times.
+Written after every action. Needed to continue or correct a review.
+<your chosen path>\VideoReviewExport_<date>_<time>.json
+The export for the server (section 7).
+<export>`.json.queue.json`
+Render job states, so the queue can resume after a restart. Reloading
+the same export restores Done and Failed jobs.
+<export>`.json.log.txt`
+Running log of the render window.
+<export>.json_logs\`job001.out.txt`,` job001.err.txt` ...
+HandBrake's own output for each job (progress and messages).
+`%APPDATA%\VideoSceneReview\settings.json`
+Review settings: hotkeys, PotPlayer path, default format, preset name,
+last export path.
+`%APPDATA%\VideoRenderQueue\settings.json`
+Render settings: folders, HandBrakeCLI path, preset file, extra
+options, low priority, keep awake, name text.
+`Deleting a settings.json` file restores that part's built-in defaults.
+
+## 12. OPTIONS YOU CAN CHANGE IN THE CODE
+
+`Open Cepheus - Main Core.ps1` in Notepad (or any editor). Save it as UTF-8 and keep
+a copy of the original. Search for the names below.
+
+### Defaults Near The Top Of The Script
+
+$script:DefaultOutputFormat = "mkv"
+Default container. Use "mkv", "mp4", "mov" or "webm". A format saved in
+Settings overrides this.
+$script:OutputFormats
+The table of containers offered (Key, Label, HandBrake name, file
+extension). Add or remove rows to change what the drop-downs list.
+$script:PotPlayerExe
+Default PotPlayer location.
+$script:PresetName
+Default HandBrake preset name written into exports
+("Default File Reducer No Filter").
+$script:Extensions
+Video file types the review app scans for.
+$script:HotkeysEnabled
+Whether global hotkeys start switched on (true).
+$script:HotkeysOnlyInPlayer
+true = hotkeys only active while PotPlayer / this window has focus;
+false = system-wide.
+
+### Default Hotkeys
+
+Function Get-DefaultHotkeys. Each line is Action, Mods, Vk.
+Mods: Alt = 1, Ctrl = 2, Shift = 4 (add them: Ctrl+Shift = 6).
+Vk: the key's virtual-key code (A-Z are 65-90, digits 48-57, F1-F12 112-123).
+Current: Ctrl + Q(81), W(87), E(69), R(82).
+Hotkeys saved in Settings override these; delete
+`%APPDATA%\VideoSceneReview\settings.json` to apply new code defaults.
+
+### Render Window Defaults
+
+- **$script:S = [ordered]@{ ... }** — (search for "HbExe")
+HbExe        default HandBrakeCLI path
+OutputFolder, ServerRoot, PresetFile, ExtraArgs   start empty
+LowPriority  $true     KeepAwake  $false
+NamePrefix, NameSuffix   start empty
+- **$script:RqPresetName** — Preset name used if the export has none.
+Values saved by the window (`render settings.json`) override these.
+THRESHOLDS AND BEHAVIOUR (search for the text shown)
+- **$timer.Interval = 400** — how often the review window reads PotPlayer (milliseconds)
+- **$gateTimer.Interval = 150** — how fast hotkeys switch on/off with focus
+- **$rqTimer.Interval = 1000** — how often the render queue checks progress
+- **-lt 2GB** — minimum free space (validation and before each job)
+- **-gt 240** — output path length that triggers a warning
+- **"BelowNormal"** — priority used when Low CPU priority is on
+- **[double]$DurationMs - 50** — a scene ending within 50 ms of the video's end is treated as "to the end" (no stop-at)
+- **604800000** — largest playback time accepted from PotPlayer (7 days, in milliseconds)
+- **-gt 1000** — (in Validate-Queue)  a scene ending more than 1 s after the known video length produces a warning
+- **2** — (modified-time check)       seconds of tolerance before a "modified time differs" warning
+
+### Naming Rules
+
+Function Get-OutputName builds the default names (base and
+base_part_N; "_(processed)" is the default of the render queue box). Function Apply-JobFormat adds the before/after text
+and the extension. Get-FreeName produces the _2, _3 collision names.
+
+### Player Interface (advanced)
+Get-PlayerValue reads PotPlayer with window messages 0x5004 (position) and
+0x5002 (duration). Open-InPlayer starts videos with /current and /seek=.
+These are the only places that depend on PotPlayer, which is where support
+for another player would be added.
+
+### App Name And Window Titles
+
+`Near the top of Cepheus - Main Core.ps1`:
+$script:AppName     main window title, message boxes, review console title
+$script:AppVersion  text after the name in the main title ("" = none)
+$script:RenderName  render window title, its message boxes, its console title
+The settings folder (`%APPDATA%\VideoSceneReview`) and the export file format
+name are internal and are deliberately not renamed.
+
+### Launch Banner (console window)
+`Near the top of Cepheus - Main Core.ps1`, right after the param line:
+$script:ShowBanner   $true = print the banner at start-up; $false = off
+$script:BannerStyle  "unicode" = the box-drawing art; "ascii" = plain
+characters that work in any console font
+$script:BannerColor  console colour name (Cyan, Green, Yellow, Magenta ...)
+The art itself is the $uni (box-drawing) and $asc (plain) lines inside
+function Show-Banner. If the script is ever saved without its UTF-8 BOM the
+app switches to the plain version automatically instead of showing garbage.
+After loading, both the review and render consoles print a short status
+line; closing the console window closes the app.
+
+### Video Encoders
+
+- **$script:Encoders** — Table of drop-down choices (HandBrake -e name and the `--encoder-preset` used). Add a row for AV1 etc.
+- **$script:AutoOrder** — Order Auto-detect tries encoders.
+- **Test-Encoder** — The 2-second test encode run by Validate.
+
+### Handbrake Arguments
+
+Function Build-HbArgs assembles the command (section 9). Function
+Get-RangeArgs creates the start/stop values.
+
+## 13. SAFETY GUARANTEES
+
+- Source videos are only read, never changed, moved or deleted.
+- Output files are never overwritten; a free name is always chosen.
+- Encodes are written to a temporary ".partial" file and renamed only when complete. The only files the program ever deletes are its own unfinished partial outputs after a confirmed failure or an abort.
+- Review progress is saved after every action.
+- The render queue state is saved after every job so it can resume.
+- Closing is blocked while an encode is running.
+
+## 14. TROUBLESHOOTING AND KNOWN LIMITS
+
+- **"Preset not available"** — Export the preset from the HandBrake GUI (Presets > Export) and put the file in "Preset file".
+- **Hotkey cannot be assigned** — Another program owns it (AMD Radeon Software and screen recorders are common). Pick another.
+- **Time stays at "Waiting for** — The video is not open in PotPlayer yet, or
+- **PotPlayer"** — PotPlayer was closed. Use "Reopen in PotPlayer".
+- **Red "different file" warning** — PotPlayer's title does not contain the file name. Press "Reopen in PotPlayer".
+- **Banner shows squares or "?"** — The console font has no glyphs for the box-drawing art. Set $script:BannerStyle to "ascii", or choose another console font.
+- **Long wait at 0.00%** — HandBrake is scanning the source and seeking to the start point. This can take a minute or more.
+- **Job shows Failed** — Open the log box and the job'`s .err.txt` file in the _logs folder. After fixing the cause, press "Retry failed jobs".
+
+### Known Limits
+- Subfolders are scanned only when "Include subfolders" is ticked.
+- PotPlayer is the only supported player at present.
+- Only the first drop is used if several folders are dropped at once.
+- The program was developed without running on the target machines; report anything unexpected together with the render log files.
+
