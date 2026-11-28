@@ -1,4 +1,4 @@
-This is a companion app for HandBrake: Open Source Video Transcoder.
+This is Cepheus, a companion app for HandBrake: Open Source Video Transcoder.
 ==============================================================================
 _!!!Caution!!! This documentation explains every single element of the workflow and UI in excruciating PhD-level nerdism!!! Read at your own discretion!!!_
 ===
