@@ -229,7 +229,7 @@ Opened with the **Settings...** button in the review window.
 
 Settings are saved in `%APPDATA%\VideoSceneReview\settings.json`.
 
-**_For more ergonomic button mapping, custom control surfaces may work. The Tourbox Elite controller has been tested with custom button definitions via the Tourbox software; other control surfaces (like macropads) have not been tested, though in theory they should work._**
+**_For more ergonomic button mapping custom control surfaces may work. Tourbox Elite Controller has been tested with custom button definitions via Tourbox Software, but other control surfaces (like [macropads](https://ae-pic-a1.aliexpress-media.com/kf/S9ed8ead26ae84c12aaee3c95ba5c21f0D.jpg)) have not been tested, though purely theoretically they should work_**
 
 ## 8. Export dialog and the export file
 
