@@ -33,7 +33,9 @@ It's not meant for a small number of files. Its main goal is to streamline the p
 
 For example, the current use of the tool is transcoding old wedding footage from the original unedited 4K `.mp4` files into more storage-friendly, edited 1080p `.mkv` files. The original files are large and probably won't be used anymore, but it's hard to delete so many years of work, and "just in case" some footage needs to be kept. Of course, this tool can be used for all kinds of videos.
 
-Instead of transcoding files in their entirety, with this tool one or several scenes can be selected from a file to be preserved, while everything else is cut. It's sort of halfway between HandBrake and a dedicated video editing software like Premiere.
+As an alternative use case: transcoding TV shows, where you don't need intros and credits. You could encode new stuff without those parts without using proper editing software. 
+
+Instead of transcoding files in their entirety, with this tool one or several scenes can be selected from a file to be preserved, while everything else is cut. It's sort of halfway between HandBrake and a dedicated video editing software like Premiere. 
 
 This tool can be used on a single system to do everything, or on one system to review the files (for example, a main system with a large display) and on another system to process them (for example, a file storage/rendering server).
 
