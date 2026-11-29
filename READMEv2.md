@@ -195,8 +195,8 @@ The start must be earlier than the end, otherwise the scene is refused. You can 
 
 **D** confirms the **_whole_** video. If you press D with unconfirmed A/B times it asks whether to discard them. If you press D with no scenes it asks whether to mark the video "reviewed, nothing to keep". Completed videos can be reopened and corrected; pressing D again replaces the earlier selection with the latest one.
 
-**Drafts and pending A/B times are saved automatically after every action, so closing the program (or a crash) does not lose work.
-**
+**Drafts and pending A/B times are saved automatically after every action, so closing the program (or a crash) does not lose work.**
+
 ### Default hotkeys
 
 The hotkeys are global: they work while PotPlayer is in front.
