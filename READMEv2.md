@@ -560,7 +560,7 @@ Function `Build-HbArgs` assembles the command ([section 10](#10-how-a-scene-beco
 | Problem | What to do |
 |---|---|
 | **"Preset not available"** | Export the preset from the HandBrake GUI (Presets > Export), or use the example preset included in this repository, and put the file in "Preset file". |
-| **Hotkey cannot be assigned** | Another program owns it (AMD Radeon Software and screen recorders are common). Pick another. |
+| **Hotkey cannot be assigned** | Another program owns it (AMD Radeon Software, Nvidia Software and screen recorders are common). Pick another. |
 | **Time stays at "Waiting for PotPlayer"** | The video is not open in PotPlayer yet, or PotPlayer was closed. Use "Reopen in PotPlayer". |
 | **Red "different file" warning** | PotPlayer's title does not contain the file name. Press "Reopen in PotPlayer". |
 | **Banner shows squares or "?"** | The console font has no glyphs for the box-drawing art. Set `$script:BannerStyle` to `"ascii"`, or choose another console font. |
@@ -573,4 +573,4 @@ Function `Build-HbArgs` assembles the command ([section 10](#10-how-a-scene-beco
 - PotPlayer is the only supported player at present.
 - Only the first folder is used if several folders are dropped at once.
 - The author's systems use AMD hardware, so AMD VCE is the encoder that has been tested. The NVENC and QSV options are included but have not been tested on real hardware.
-- Please report anything unexpected together with the render log files.
+- The software is currently in version 3.41, it's working and does what's needed, but it has not been 100% fault tested, so bugs and glitches may occur.
