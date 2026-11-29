@@ -97,6 +97,7 @@ Keep the `.ps1` and its `.cmd` files in the same folder, and double-click the `.
 > If you opened the render queue with the **Render queue...** button, keep the review window open: the render window belongs to the same program, so closing the review window closes both. Closing is blocked while a render is running. Use `Cepheus - Video Render Queue.cmd` if you want the render window on its own.
 
 **[Short tutorial video on app usage and workflow](https://www.youtube.com/watch?v=ZCIFIAOBhC4)**
+-
 
 ## 5. Review window
 
