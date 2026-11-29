@@ -71,7 +71,7 @@ Keep the `.ps1` and its `.cmd` files in the same folder, and double-click the `.
 **To view and pre-process the files**
 
 1. Start `Cepheus - Video Scene Review.cmd`.
-2. Click **Select source folder...** (or drag a folder onto the window). Local folders, network (UNC) paths and mapped drives all work. **By default only the top-level folder is scanned. There is a toggle for this: the _Include subfolders_ checkbox (see [Top bar](#top-bar)).**
+2. Click **Select source folder...** (or drag a folder onto the window). Local folders, network (UNC) paths and mapped drives all work. **By default only the top-level folder is scanned. There is a toggle for this: the _Include subfolders_ checkbox (see [Top bar](#top-bar) or 2.1 in the picture).**
 3. When all files are loaded, the "PotPlayer not connected" status message disappears, and the file name, location, current playtime, total playtime and "PotPlayer connected" message appear instead. The playlist on the right of the window gets populated with all the files in the folder, and PotPlayer launches automatically.
 
    <img width="1154" height="530" alt="Review window right after a folder is loaded, with PotPlayer connected" src="https://github.com/user-attachments/assets/35facc4a-d7f7-4489-a59d-b2c2502e5e0d" />
