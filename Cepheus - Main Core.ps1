@@ -542,6 +542,7 @@ function Get-Record([string]$Rel) {
             DraftScenes  = @()
             PendingStart = $null
             PendingEnd   = $null
+            Notes        = @()
         }
     }
     return $script:ProjectRecords[$Rel]
@@ -723,6 +724,7 @@ function Open-SourceFolder([string]$Folder) {
                     DraftScenes  = (ToList $item.DraftScenes)
                     PendingStart = $item.PendingStart
                     PendingEnd   = $item.PendingEnd
+                    Notes        = @($item.Notes | Where-Object { $_ })
                 }
             }
         } catch {
@@ -798,9 +800,14 @@ function End-Scene {
 
 function Complete-File {
     if (-not $script:CurrentRel) { return }
+    $discardNote = $null
     if ($null -ne $script:PendingStart -or $null -ne $script:PendingEnd) {
         $a = [System.Windows.Forms.MessageBox]::Show("There is an unfinished A/B selection. Choose Yes to DISCARD the pending timestamps and complete the file, or No/Cancel to go back and press END SCENE.", "Unfinished scene", "YesNoCancel", "Warning")
         if ($a -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+        $bits = @()
+        $bits += $(if ($null -ne $script:PendingStart) { "A at " + (Format-Time $script:PendingStart) } else { "no A" })
+        $bits += $(if ($null -ne $script:PendingEnd) { "B at " + (Format-Time $script:PendingEnd) } else { "no B" })
+        $discardNote = "unfinished A/B selection was discarded when the file was completed (" + ($bits -join ", ") + ")"
         $script:PendingStart = $null; $script:PendingEnd = $null
     }
     if ($script:DraftScenes.Count -eq 0) {
@@ -808,6 +815,7 @@ function Complete-File {
         if ($a -ne [System.Windows.Forms.DialogResult]::Yes) { return }
     }
     $r = Get-Record $script:CurrentRel
+    $r.Notes        = @(); if ($discardNote) { $r.Notes = @((Get-Date).ToString("yyyy-MM-dd HH:mm") + " " + $discardNote) }
     $r.Scenes       = @($script:DraftScenes | Sort-Object StartMs)
     $r.DraftScenes  = @($r.Scenes)
     $r.PendingStart = $null
@@ -928,9 +936,15 @@ function Export-Project {
     if (-not $script:SourceFolder) { Show-Msg "Select a source folder first." "Nothing to export" "Warning"; return }
     Persist-Draft
     $errors = @(); $warnings = @(); $files = @(); $incomplete = 0; $sceneTotal = 0
+    $reviewNotes = New-Object System.Collections.ArrayList
     foreach ($rel in $script:Playlist) {
         $r = Get-Record $rel
-        if (-not $r.Completed) { $incomplete++; continue }
+        foreach ($nt in @($r.Notes)) { if ($nt) { [void]$reviewNotes.Add([ordered]@{ Severity = "Warning"; Code = "A/B DISCARDED"; File = $rel; Scene = ""; Message = [string]$nt }) } }
+        if (-not $r.Completed) {
+            $incomplete++
+            [void]$reviewNotes.Add([ordered]@{ Severity = "Warning"; Code = "NOT REVIEWED"; File = $rel; Scene = ""; Message = "file was not marked complete (press D), so it is NOT in this export" })
+            continue
+        }
         $fi = Get-Item -LiteralPath (Get-FullPath $rel) -ErrorAction SilentlyContinue
         if (-not $fi) { $errors += "Source file is missing: $rel"; continue }
         $scenes = @($r.Scenes | Sort-Object StartMs)
@@ -950,6 +964,7 @@ function Export-Project {
             }
         }
         $sceneTotal += $count
+        if ($count -eq 0) { [void]$reviewNotes.Add([ordered]@{ Severity = "Warning"; Code = "NO SCENES"; File = $rel; Scene = ""; Message = "reviewed with no scenes selected, so nothing will be rendered from it" }) }
         $files += [ordered]@{
             RelativePath = $rel
             FileName     = $fi.Name
@@ -996,6 +1011,7 @@ function Export-Project {
             Naming       = "One scene: base.ext ; several: base_part_N.ext, chronological (the render queue adds its own text before/after the name)"
         }
         Files            = $files
+        ReviewNotes      = @($reviewNotes)
     }
     try {
         [System.IO.File]::WriteAllText($exportPath, ($export | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
@@ -1563,6 +1579,89 @@ function Show-ConStatus([string]$Text) {
 }
 function Format-Elapsed([TimeSpan]$t) { return ("{0:00}:{1:00}:{2:00}" -f [int][math]::Floor($t.TotalHours), $t.Minutes, $t.Seconds) }
 
+# ---------------- issues summary (bottom of the export log) ----------------
+$script:Issues = New-Object System.Collections.ArrayList
+$script:SumBegin = "======== ISSUES SUMMARY"
+$script:SumEnd   = "======== END OF ISSUES SUMMARY ========"
+$script:SumMaxPerCode = 15      # more than this per category: the rest is shown as "and N more"
+
+function Add-Issue([string]$Sev, [string]$Code, [string]$File, [string]$Scene, [string]$Msg, [string]$Phase = "Run", $JobId = $null) {
+    foreach ($i in $script:Issues) { if ($i.Sev -eq $Sev -and $i.Code -eq $Code -and $i.File -eq $File -and $i.Scene -eq $Scene -and $i.Msg -eq $Msg) { return } }
+    [void]$script:Issues.Add([pscustomobject]@{ Sev = $Sev; Code = $Code; File = $File; Scene = $Scene; Msg = $Msg; Phase = $Phase; JobId = $JobId })
+}
+function Clear-Issues([string]$Phase) {
+    for ($k = $script:Issues.Count - 1; $k -ge 0; $k--) { if (-not $Phase -or $script:Issues[$k].Phase -eq $Phase) { $script:Issues.RemoveAt($k) } }
+}
+function Clear-JobIssues($JobId) {
+    for ($k = $script:Issues.Count - 1; $k -ge 0; $k--) { if ($script:Issues[$k].Phase -eq "Run" -and $null -ne $script:Issues[$k].JobId -and $script:Issues[$k].JobId -eq $JobId) { $script:Issues.RemoveAt($k) } }
+}
+
+# Turns the validation messages (already worded with file names) into categorised issues
+function Register-ValidationMessages($Errs, $Warns) {
+    $root = $script:S.ServerRoot
+    foreach ($pair in @(@("Error", $Errs), @("Warning", $Warns))) {
+        foreach ($m in @($pair[1])) {
+            $m = [string]$m
+            $code = "SETUP"; $file = ""; $scene = ""; $msg = $m
+            if ($m -match '^Name already taken|^Free space on a network output folder') { continue }     # not worth listing
+            elseif ($m -match '^Source missing: (?<f>.+)$') { $code = "MISSING FILE"; $file = $Matches.f; $msg = "source file not found (looked in " + $root + ")" }
+            elseif ($m -match '^Source size differs.*?: (?<f>.+)$') { $code = "FILE CHANGED"; $file = $Matches.f; $msg = "size differs from the reviewed file (replaced or edited after review?)" }
+            elseif ($m -match '^Modified time differs from the reviewed file: (?<f>.+)$') { $code = "FILE CHANGED"; $file = $Matches.f; $msg = "modified time differs from the reviewed file" }
+            elseif ($m -match '^Invalid scene times: (?<f>.+) scene (?<s>\d+)$') { $code = "BAD SCENE TIMES"; $file = $Matches.f; $scene = $Matches.s; $msg = "end is not after start (or start is negative)" }
+            elseif ($m -match "^Scene ends after the video's known duration: (?<f>.+) scene (?<s>\d+)$") { $code = "BEYOND DURATION"; $file = $Matches.f; $scene = $Matches.s; $msg = "scene ends after the video's known duration" }
+            elseif ($m -match '^Scenes overlap in (?<f>.+?): scene (?<s>\d+) ') { $code = "OVERLAP"; $file = $Matches.f; $scene = $Matches.s; $msg = ($m -replace '^Scenes overlap in .+?: ', '') }
+            elseif ($m -match '^(Less than 2 GB free|Worst-case size)') { $code = "LOW DISK" }
+            elseif ($m -match '^Output path is very long and may fail: (?<f>.+)$') { $code = "PATH TOO LONG"; $file = $Matches.f; $msg = "output path is very long and may fail" }
+            Add-Issue $pair[0] $code $file $scene $msg "Validation"
+        }
+    }
+}
+
+function Get-IssueSummaryText {
+    $nErr = @($script:Issues | Where-Object { $_.Sev -eq "Error" }).Count
+    $nWarn = @($script:Issues | Where-Object { $_.Sev -eq "Warning" }).Count
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine($script:SumBegin + " (updated " + (Get-Date).ToString("yyyy-MM-dd HH:mm:ss") + ") ========")
+    $exp = $(if ($script:ExportPath) { [IO.Path]::GetFileName($script:ExportPath) } else { "" })
+    [void]$sb.AppendLine("Export: " + $exp + "   |   " + $nErr + " error(s), " + $nWarn + " warning(s)")
+    if ($nErr + $nWarn -eq 0) { [void]$sb.AppendLine("No issues found.") }
+    foreach ($grp in @(@("Error", "ERRORS"), @("Warning", "WARNINGS"))) {
+        $items = @($script:Issues | Where-Object { $_.Sev -eq $grp[0] })
+        if ($items.Count -eq 0) { continue }
+        [void]$sb.AppendLine(""); [void]$sb.AppendLine($grp[1])
+        foreach ($cg in @($items | Group-Object Code)) {
+            $n = 0
+            foreach ($i in $cg.Group) {
+                $n++
+                if ($n -gt $script:SumMaxPerCode) { [void]$sb.AppendLine(("  [" + $cg.Name + "] ").PadRight(22) + "... and " + ($cg.Count - $script:SumMaxPerCode) + " more (search this log for details)"); break }
+                $where = $i.File; if ($i.Scene) { $where += " (scene " + $i.Scene + ")" }
+                [void]$sb.AppendLine(("  [" + $i.Code + "] ").PadRight(22) + $(if ($where) { $where + " - " } else { "" }) + $i.Msg)
+            }
+        }
+    }
+    [void]$sb.AppendLine($script:SumEnd)
+    return $sb.ToString()
+}
+
+# Keeps ONE summary block at the very bottom of <export>.log.txt, and a copy (backup) in the job-logs folder
+function Update-IssueSummary {
+    if (-not $script:LogPath) { return }
+    try {
+        $block = Get-IssueSummaryText
+        $enc = New-Object System.Text.UTF8Encoding($true)
+        $text = ""
+        if (Test-Path -LiteralPath $script:LogPath) { $text = [IO.File]::ReadAllText($script:LogPath, [System.Text.Encoding]::UTF8) }
+        $pat = '(?s)(\r?\n)*' + [regex]::Escape($script:SumBegin) + '.*?' + [regex]::Escape($script:SumEnd) + '(\r?\n)?'
+        $text = [regex]::Replace($text, $pat, "")
+        $text = $text.TrimEnd() + "`r`n`r`n" + $block
+        [IO.File]::WriteAllText($script:LogPath, $text, $enc)
+        if ($script:LogDir) {
+            New-Item -ItemType Directory -Path $script:LogDir -Force -ErrorAction SilentlyContinue | Out-Null
+            [IO.File]::WriteAllText((Join-Path $script:LogDir "00_issues_summary.txt"), $block, $enc)
+        }
+    } catch {}
+}
+
 function Write-Log([string]$Text) {
     $line = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss") + "  " + $Text
     $col = "Gray"
@@ -1780,6 +1879,9 @@ function Load-Export([string]$Path) {
     Apply-JobFormat
     $script:Validated = $false
     Write-Log ("Imported " + $Path + ": " + $script:Jobs.Count + " scenes from " + @($x.Files).Count + " files" + $(if ($noScene) { " ($noScene reviewed with no scenes)" } else { "" }) + $(if ($restored) { "; restored status of $restored jobs from the previous queue" } else { "" }))
+    Clear-Issues ""
+    foreach ($n in @($x.ReviewNotes)) { if ($n) { Add-Issue ([string]$n.Severity) ([string]$n.Code) ([string]$n.File) ([string]$n.Scene) ([string]$n.Message) "Review" } }
+    Update-IssueSummary
     if (-not $txtRoot.Text -and $x.ReviewSourceRoot -and (Test-Path -LiteralPath ([string]$x.ReviewSourceRoot) -PathType Container)) { $txtRoot.Text = [string]$x.ReviewSourceRoot }
     Fill-Grid
     Save-Queue
@@ -1819,6 +1921,7 @@ function Validate-Queue {
     if ($script:Jobs.Count -eq 0) { Show-Msg "Load an export file first." "Nothing to validate" "Warning"; return }
     Read-Fields
     $errs = @(); $warns = @()
+    Clear-Issues "Validation"
     Apply-JobFormat
     # log folder: must be writable; warn when it is probably on a slow drive
     try {
@@ -1892,6 +1995,18 @@ function Validate-Queue {
         $needBytes += [double]$fi.Length * $frac
     }
 
+    # scenes of one video that overlap each other
+    foreach ($g in @($script:Jobs | Group-Object RelativePath)) {
+        $sc = @($g.Group | Sort-Object StartMs)
+        for ($k = 1; $k -lt $sc.Count; $k++) {
+            $pa = $sc[$k - 1]; $pb = $sc[$k]
+            if ([double]$pb.StartMs -lt [double]$pa.EndMs) {
+                $over = [math]::Round(([double]$pa.EndMs - [double]$pb.StartMs) / 1000.0, 1)
+                $warns += ("Scenes overlap in " + $g.Name + ": scene " + $pa.Number + " (" + (Format-Time ([int64]$pa.StartMs)) + " - " + (Format-Time ([int64]$pa.EndMs)) + ") and scene " + $pb.Number + " (" + (Format-Time ([int64]$pb.StartMs)) + " - " + (Format-Time ([int64]$pb.EndMs)) + ") overlap by " + $over + " s")
+            }
+        }
+    }
+
     # video encoder: check this HandBrakeCLI knows it, then prove it works with a 2-second test encode
     $script:ActiveEncoder = "preset"
     $encSel = Get-EncoderInfo $script:S.Encoder
@@ -1937,12 +2052,15 @@ function Validate-Queue {
 
     $script:Validated = ($errs.Count -eq 0)
     Fill-Grid; Save-Queue
+    Register-ValidationMessages $errs $warns
     foreach ($e in $errs) { Write-Log ("ERROR: " + $e) }
     foreach ($w in $warns) { Write-Log ("Warning: " + $w) }
     if ($errs.Count -gt 0) {
+        Update-IssueSummary
         Show-Msg ("Validation found problems:`r`n`r`n" + (($errs | Select-Object -First 10) -join "`r`n") + "`r`n`r`nSee the log for the full list.") "Validation failed" "Error"
     } else {
         Write-Log ("Validation passed: " + @($script:Jobs | Where-Object { $_.Status -ne "Done" }).Count + " jobs ready" + $(if ($warns.Count) { ", " + $warns.Count + " warning(s)" } else { "" }))
+        Update-IssueSummary
         if ($warns.Count -gt 0) { Show-Msg ("Validation passed with warnings:`r`n`r`n" + (($warns | Select-Object -First 10) -join "`r`n")) "Validation" "Warning" }
     }
 }
@@ -2051,6 +2169,9 @@ function Stop-Queue([string]$Why) {
     $script:Running = $false; $script:StopAfter = $false
     Set-KeepAwake $false
     Write-Log $Why
+    $ne = @($script:Issues | Where-Object { $_.Sev -eq "Error" }).Count; $nw = @($script:Issues | Where-Object { $_.Sev -eq "Warning" }).Count
+    if ($ne + $nw -gt 0) { Write-Log ("Issues: " + $ne + " error(s), " + $nw + " warning(s) - see the ISSUES SUMMARY at the bottom of this log.") }
+    Update-IssueSummary
     Update-Summary
 }
 
@@ -2060,11 +2181,21 @@ function Start-NextJob {
     if (-not $job) { return "none" }
     $out = $script:S.OutputFolder
     if (-not (Test-Path -LiteralPath $job.SrcPath -PathType Leaf)) {
-        $job.Status = "Failed"; $job.Note = "source file missing"; Update-Row $job; Save-Queue; return "failed"
+        $job.Status = "Failed"; $job.Note = "source file missing"; Update-Row $job; Save-Queue
+        Clear-JobIssues $job.Id
+        $im = "source file not found when the job was about to start (deleted or moved after validation): " + $job.SrcPath
+        Write-Log ("ERROR: job " + $job.Id + " - " + $job.RelativePath + " scene " + $job.Number + ": " + $im)
+        Add-Issue "Error" "MISSING FILE" $job.RelativePath ([string]$job.Number) $im "Run" $job.Id
+        Update-IssueSummary
+        return "failed"
     }
     $drive = [IO.Path]::GetPathRoot($out)
     if ($drive -match '^[A-Za-z]:\\' -and (New-Object System.IO.DriveInfo $drive).AvailableFreeSpace -lt 2GB) {
-        $script:StopAfter = $true; Write-Log "ERROR: less than 2 GB free on the output drive - no new jobs will start (running jobs finish first)."; return "none"
+        $script:StopAfter = $true; Write-Log "ERROR: less than 2 GB free on the output drive - no new jobs will start (running jobs finish first)."
+        $left = @($script:Jobs | Where-Object { $_.Status -eq "Pending" }).Count
+        Add-Issue "Error" "LOW DISK" "" "" ("less than 2 GB free on " + $drive + " - no new jobs were started; " + $left + " job(s) not run") "Run"
+        Update-IssueSummary
+        return "none"
     }
     Update-LogPaths
     New-Item -ItemType Directory -Path $script:LogDir -Force -ErrorAction SilentlyContinue | Out-Null
@@ -2075,6 +2206,7 @@ function Start-NextJob {
         ErrLog = (Join-Path $script:LogDir ("job{0:000}.err.txt" -f $job.Id))
     }
     Remove-Partial $ctx.Partial
+    Clear-JobIssues $job.Id     # a new attempt replaces the previous outcome of this job
     $argStr = Build-HbArgs $job $ctx.Partial $script:RqPresetName $script:PresetArgs $script:S.ExtraArgs (Get-FormatInfo (Get-RqFormatKey)).HbFormat (Get-EncoderArgs (Get-EncoderInfo $script:ActiveEncoder) $script:S.EncQuality)
     Write-Log ("START job " + $job.Id + ": " + $job.FileName + " scene " + $job.Number + " -> " + $job.PlannedName + "   (encoder: " + (Get-EncoderInfo $script:ActiveEncoder).Label + ")")
     Write-Log ("  HandBrakeCLI " + $argStr)
@@ -2084,7 +2216,10 @@ function Start-NextJob {
         if ($script:S.LowPriority) { try { $p.PriorityClass = "BelowNormal" } catch {} }
     } catch {
         $job.Status = "Failed"; $job.Note = "could not start HandBrakeCLI"; Update-Row $job; Save-Queue
-        Write-Log ("Could not start HandBrakeCLI: " + $_.Exception.Message); return "failed"
+        Write-Log ("Could not start HandBrakeCLI: " + $_.Exception.Message)
+        Add-Issue "Error" "JOB FAILED" $job.RelativePath ([string]$job.Number) ("could not start HandBrakeCLI: " + $_.Exception.Message) "Run" $job.Id
+        Update-IssueSummary
+        return "failed"
     }
     $ctx.Proc = $p
     [void]$script:Active.Add($ctx)
@@ -2112,6 +2247,7 @@ function Finish-Job($Ctx) {
         } catch {
             $job.Status = "Failed"; $job.Note = "finished, but could not rename - file kept as .partial"
             Write-Log ("Rename failed (the finished file was kept): " + $_.Exception.Message)
+            Add-Issue "Error" "RENAME FAILED" $job.RelativePath ([string]$job.Number) ("finished, but could not be renamed; kept as " + $Ctx.Partial + " (" + $_.Exception.Message + ")") "Run" $job.Id
         }
     } else {
         $shown = if ($codeKnown) { "$code" } else { "unknown" }
@@ -2120,12 +2256,16 @@ function Finish-Job($Ctx) {
         $t = ($errTail -replace '[\r\n]+', ' | ').Trim()
         if ($t.Length -gt 500) { $t = $t.Substring($t.Length - 500) }
         if ($t) { Write-Log ("  HandBrake said: " + $t) }
+        $tShort = $(if ($t.Length -gt 220) { $t.Substring($t.Length - 220) } else { $t })
+        Add-Issue "Error" "JOB FAILED" $job.RelativePath ([string]$job.Number) ("HandBrake exit code " + $shown + $(if ($tShort) { " - " + $tShort } else { "" }) + "  (job log: " + $Ctx.ErrLog + ")") "Run" $job.Id
         if ($codeKnown -or -not $partialOk) { Remove-Partial $Ctx.Partial }
         else {
             $job.Note = "exit code unknown - output kept as .partial, please check it"
             Write-Log ("  Exit code unavailable, so the output was KEPT for inspection: " + $Ctx.Partial)
+            Add-Issue "Warning" "CHECK OUTPUT" $job.RelativePath ([string]$job.Number) ("exit code unavailable; output kept for inspection: " + $Ctx.Partial) "Run" $job.Id
         }
     }
+    if ($script:Issues.Count -gt 0) { Update-IssueSummary }     # keeps the summary at the bottom of the log
     Update-Row $job; Save-Queue; Update-Summary
 }
 
@@ -2352,6 +2492,7 @@ $rqForm.Add_FormClosing({
         $_.Cancel = $true; return
     }
     Read-Fields
+    if ($script:Issues.Count -gt 0) { Update-IssueSummary }
     if (-not $script:RqReallyClose) { $_.Cancel = $true; $rqForm.Hide() }
 })
 $rqForm.Add_Shown({ Update-Summary })
