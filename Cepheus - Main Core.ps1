@@ -214,6 +214,7 @@ function Get-KeyText([int]$Mods, [int]$Vk) {
 # Dark scheme (warm dark greys, close to claude.ai's dark mode) - never pure black. Light mode keeps the original colours exactly.
 $script:DarkMode = $false
 $script:ThemeSync = $false
+$script:EverDark = $false
 $script:ThemeOrig = New-Object 'System.Collections.Generic.Dictionary[System.Object,System.Collections.Hashtable]'
 
 function New-HslColor([double]$H, [double]$S, [double]$L) {
@@ -273,6 +274,7 @@ function Shift-Lightness([System.Drawing.Color]$c, [double]$d) {
 function Set-NativeTheme($c) {
     try {
         $dark = $script:DarkMode
+        if (-not $dark -and -not $script:EverDark) { return }
         if ($c -is [System.Windows.Forms.Form]) { [DarkApi]::SetTitleDark($c.Handle, $dark); return }
         $themed = ($c -is [System.Windows.Forms.ListView]) -or ($c -is [System.Windows.Forms.ListBox]) -or ($c -is [System.Windows.Forms.TextBox]) -or ($c -is [System.Windows.Forms.ComboBox])
         if (-not $themed) { return }
@@ -286,31 +288,68 @@ function Set-NativeTheme($c) {
     } catch {}
 }
 
-# Recolours a control and everything inside it for the current mode (light = the colours it had when first themed)
-function Apply-Theme($c) {
+# Remembers the original (light) look of every control BEFORE anything is recoloured. Colours are inherited from the parent,
+# so this has to be done for the whole tree first, top-down, or a "light" colour would be remembered as the dark one.
+function Capture-ThemeOrig($c) {
     if ($null -eq $c) { return }
-    $dark = $script:DarkMode
     if (-not $script:ThemeOrig.ContainsKey($c)) {
-        if (-not $dark) { return }     # never touched and light mode: nothing to do
-        $o = @{ Back = $c.BackColor; Fore = $c.ForeColor; Flat = $null; Vis = $null; Grid = $null; Hooked = $false }
+        $o = @{ Back = $c.BackColor; Fore = $c.ForeColor; Flat = $null; Vis = $null; Grid = $null; Hooked = $false; PaintHooked = $false; Dark = $false }
         if ($c -is [System.Windows.Forms.ButtonBase]) { $o.Flat = $c.FlatStyle; $o.Vis = $c.UseVisualStyleBackColor }
         elseif ($c -is [System.Windows.Forms.ComboBox]) { $o.Flat = $c.FlatStyle }
         elseif ($c -is [System.Windows.Forms.ListView]) { $o.Grid = $c.GridLines }
         $script:ThemeOrig[$c] = $o
     }
+    foreach ($k in @($c.Controls)) { Capture-ThemeOrig $k }
+}
+
+# Buttons are drawn by the program in dark mode (the standard flat button paints disabled buttons black)
+$script:DarkButtonPaint = {
+    if (-not $script:DarkMode) { return }
+    $b = $this; $g = $_.Graphics
+    $en = $b.Enabled
+    $hot = $false; $down = $false
+    if ($en) {
+        $hot = $b.ClientRectangle.Contains($b.PointToClient([System.Windows.Forms.Control]::MousePosition))
+        $down = $hot -and (([System.Windows.Forms.Control]::MouseButtons -band [System.Windows.Forms.MouseButtons]::Left) -ne 0)
+    }
+    $base = $b.BackColor
+    if (-not $en) {
+        $fill = New-HslColor $base.GetHue() ($base.GetSaturation() * 0.6) ([math]::Max(0.12, $base.GetBrightness() - 0.05))
+        $fore = [System.Drawing.Color]::FromArgb(122, 120, 112); $border = [System.Drawing.Color]::FromArgb(62, 62, 58)
+    } else {
+        $fill = $(if ($down) { Shift-Lightness $base 0.03 } elseif ($hot) { Shift-Lightness $base 0.06 } else { $base })
+        $fore = (Get-TC "Text"); $border = (Get-TC "Border")
+    }
+    $br = New-Object System.Drawing.SolidBrush $fill
+    $g.FillRectangle($br, $b.ClientRectangle); $br.Dispose()
+    $pen = New-Object System.Drawing.Pen $border
+    $g.DrawRectangle($pen, 0, 0, $b.Width - 1, $b.Height - 1); $pen.Dispose()
+    $flags = [System.Windows.Forms.TextFormatFlags]::HorizontalCenter -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor [System.Windows.Forms.TextFormatFlags]::WordBreak
+    [System.Windows.Forms.TextRenderer]::DrawText($g, $b.Text, $b.Font, $b.ClientRectangle, $fore, $flags)
+}
+
+# Recolours a control and everything inside it for the current mode (light = the colours it had before it was ever recoloured)
+function Apply-Theme($c, [bool]$Root = $true) {
+    if ($null -eq $c) { return }
+    if ($Root) { Capture-ThemeOrig $c }
+    $dark = $script:DarkMode
     $o = $script:ThemeOrig[$c]
-    $isToggle = ($c -is [System.Windows.Forms.CheckBox]) -and ($c.Appearance -eq [System.Windows.Forms.Appearance]::Button)
+    $wasDark = $o.Dark
     if ($dark) {
         if ($c -is [System.Windows.Forms.Form]) { $c.BackColor = (Get-TC "Bg"); $c.ForeColor = (Get-TC "Text") }
         elseif ($c -is [System.Windows.Forms.SplitContainer]) { $c.BackColor = (Get-TC "Border") }
-        elseif (($c -is [System.Windows.Forms.Button]) -or $isToggle) {
+        elseif ($c -is [System.Windows.Forms.Button]) {
             $c.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
             $back = if ($o.Back.IsSystemColor) { Get-TC "Raised" } else { Get-DarkBack $o.Back }
             $c.BackColor = $back; $c.ForeColor = (Get-TC "Text")
             $c.FlatAppearance.BorderColor = (Get-TC "Border"); $c.FlatAppearance.BorderSize = 1
-            $c.FlatAppearance.MouseOverBackColor = (Shift-Lightness $back 0.06)
-            $c.FlatAppearance.MouseDownBackColor = (Shift-Lightness $back 0.03)
-            if ($isToggle) { $c.FlatAppearance.CheckedBackColor = (Get-TC "AccentDark") }
+            if (-not $o.PaintHooked) {
+                $o.PaintHooked = $true
+                $c.Add_Paint($script:DarkButtonPaint)
+                $c.Add_MouseEnter({ $this.Invalidate() }); $c.Add_MouseLeave({ $this.Invalidate() })
+                $c.Add_MouseDown({ $this.Invalidate() }); $c.Add_MouseUp({ $this.Invalidate() }); $c.Add_EnabledChanged({ $this.Invalidate() })
+            }
+            $c.Invalidate()
         }
         elseif (($c -is [System.Windows.Forms.ButtonBase]) -or ($c -is [System.Windows.Forms.Label])) {
             $c.ForeColor = (Get-DarkFore $o.Fore); $c.BackColor = [System.Drawing.Color]::Transparent
@@ -324,26 +363,29 @@ function Apply-Theme($c) {
         elseif ($c -is [System.Windows.Forms.ListView]) { $c.GridLines = $false; $c.BackColor = (Get-TC "Deep"); $c.ForeColor = (Get-TC "Text") }
         elseif (($c -is [System.Windows.Forms.ListBox]) -or ($c -is [System.Windows.Forms.TreeView])) { $c.BackColor = (Get-TC "Deep"); $c.ForeColor = (Get-TC "Text") }
         else { $c.BackColor = (Get-TC "Bg"); $c.ForeColor = (Get-DarkFore $o.Fore) }
-    } else {
+        $o.Dark = $true
+    } elseif ($wasDark) {
         $c.BackColor = $o.Back; $c.ForeColor = $o.Fore
-        if ($c -is [System.Windows.Forms.ButtonBase]) { $c.FlatStyle = $o.Flat; if ($o.Vis) { $c.UseVisualStyleBackColor = $true } }
+        if ($c -is [System.Windows.Forms.ButtonBase]) { $c.FlatStyle = $o.Flat; if ($o.Vis) { $c.UseVisualStyleBackColor = $true }; $c.Invalidate() }
         elseif ($c -is [System.Windows.Forms.ComboBox]) { $c.FlatStyle = $o.Flat }
         elseif ($c -is [System.Windows.Forms.ListView]) { $c.GridLines = $o.Grid }
+        $o.Dark = $false
     }
     # native part (needs a window handle: apply now if it exists, and again whenever it is created)
     if ($c -is [System.Windows.Forms.Form] -or $c -is [System.Windows.Forms.ListView] -or $c -is [System.Windows.Forms.ListBox] -or $c -is [System.Windows.Forms.TextBox] -or $c -is [System.Windows.Forms.ComboBox]) {
-        if ($c.IsHandleCreated) { Set-NativeTheme $c }
+        if ($c.IsHandleCreated -and ($dark -or $wasDark)) { Set-NativeTheme $c }
         if (-not $o.Hooked) { $o.Hooked = $true; $c.Add_HandleCreated({ Set-NativeTheme $this }) }
     }
-    foreach ($k in @($c.Controls)) { Apply-Theme $k }
+    foreach ($k in @($c.Controls)) { Apply-Theme $k $false }
 }
 
 # Switch the whole program (review window, render window and anything opened later)
 function Set-DarkMode([bool]$On, [bool]$Save = $true) {
     $script:DarkMode = $On
+    if ($On) { $script:EverDark = $true }
     $script:ThemeSync = $true
     try {
-        foreach ($t in @($chkDark, $rqChkDark)) { if ($t) { $t.Checked = $On } }
+        foreach ($t in @($chkDark, $rqChkDark)) { if ($t) { $t.Text = $(if ($On) { "Light mode" } else { "Dark mode" }) } }
         foreach ($f in @($form, $rqForm)) { if ($f) { Apply-Theme $f } }
         # things the program colours itself
         Refresh-Scenes
@@ -648,6 +690,32 @@ function Update-Progress {
 }
 
 function Refresh-All { Refresh-Scenes; Refresh-Playlist; Update-Progress }
+
+# Removes every scene of every file in the project (confirmed scenes, drafts, pending A/B) and saves the empty project at once
+function Clear-AllScenes {
+    if (-not $script:SourceFolder -or [string]::IsNullOrWhiteSpace($script:ProjectPath)) { Show-Msg "Open a source folder first." "Nothing to clear" "Warning"; return }
+    if ($script:CurrentRel) { Persist-Draft }
+    $scenes = 0; $files = 0
+    foreach ($rec in @($script:ProjectRecords.Values)) {
+        $n = [math]::Max(@($rec.Scenes).Count, @($rec.DraftScenes).Count)
+        if ($n -gt 0 -or $rec.Completed -or $null -ne $rec.PendingStart -or $null -ne $rec.PendingEnd) { $files++ }
+        $scenes += $n
+    }
+    if ($files -eq 0) { Show-Msg "There are no scenes or reviewed files in this project, so there is nothing to clear." "Clear all scenes" "Information"; return }
+    $a = [System.Windows.Forms.MessageBox]::Show(
+        "This will delete ALL scenes of ALL files in this project (" + $scenes + " scene(s) in " + $files + " file(s)), including unfinished drafts and pending A/B points, and save the empty project immediately.`r`n`r`nEvery file will be marked as not reviewed again. This cannot be undone.`r`nExport files you already made are not changed.`r`n`r`nClear everything?",
+        "Clear all scenes", "YesNo", "Warning", "Button2")
+    if ($a -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+    foreach ($rec in @($script:ProjectRecords.Values)) {
+        $rec.Scenes = @(); $rec.DraftScenes = @(); $rec.Completed = $false
+        $rec.PendingStart = $null; $rec.PendingEnd = $null; $rec.Notes = @()
+    }
+    $script:DraftScenes = New-Object System.Collections.ArrayList
+    $script:PendingStart = $null; $script:PendingEnd = $null; $script:LastAdded = $null
+    Save-Project
+    Refresh-All
+    Set-Action ("All scenes cleared (" + $scenes + " scene(s), " + $files + " file(s)) - the empty project was saved")
+}
 
 # ---------------- loading ----------------
 function Load-Video([string]$Rel, $SeekMs = $null, [bool]$Launch = $true) {
@@ -1294,7 +1362,8 @@ $btnC.BackColor = [System.Drawing.Color]::FromArgb(220, 245, 225)
 $btnD.BackColor = [System.Drawing.Color]::FromArgb(190, 230, 200)
 foreach ($b in @($btnA, $btnB, $btnC, $btnD)) { $b.Font = $btnFont }
 
-$lblAction = New-Ctl System.Windows.Forms.Label "Ready" 12 246 1136 22 "Top, Left, Right"
+$lblAction = New-Ctl System.Windows.Forms.Label "Ready" 12 246 970 22 "Top, Left, Right"
+$btnClearAll = New-Ctl System.Windows.Forms.Button "Clear all scenes..." 996 243 152 26 "Top, Right"
 $lblAction.ForeColor = [System.Drawing.Color]::FromArgb(0, 90, 160)
 
 $lblHeader = New-Ctl System.Windows.Forms.Label "All scenes in this project (double-click a scene to jump to it)          |          Files (double-click to open)" 12 272 1136 20 "Top, Left, Right"
@@ -1332,9 +1401,8 @@ $btnNext   = New-Ctl System.Windows.Forms.Button "Next video (no completion)" 32
 $btnReload = New-Ctl System.Windows.Forms.Button "Reopen in PotPlayer" 522 674 150 32 "Bottom, Left"
 $chkHot    = New-Ctl System.Windows.Forms.CheckBox "Global hotkeys on" 700 680 150 22 "Bottom, Left"
 $chkTop    = New-Ctl System.Windows.Forms.CheckBox "Keep this window on top" 860 680 200 22 "Bottom, Left"
-$chkDark   = New-Ctl System.Windows.Forms.CheckBox "Dark mode" 1056 674 92 32 "Bottom, Right"
-$chkDark.Appearance = [System.Windows.Forms.Appearance]::Button; $chkDark.TextAlign = "MiddleCenter"
-$chkDark.Add_CheckedChanged({ if (-not $script:ThemeSync) { Set-DarkMode $this.Checked } })
+$chkDark   = New-Ctl System.Windows.Forms.Button "Dark mode" 1056 674 92 32 "Bottom, Right"
+$chkDark.Add_Click({ Set-DarkMode (-not $script:DarkMode) })
 $chkHot.Checked = $script:HotkeysEnabled
 
 $lblProgress = New-Ctl System.Windows.Forms.Label "" 12 716 1136 22 "Bottom, Left, Right"
@@ -1361,6 +1429,7 @@ $btnPrev.Add_Click({ Move-Playlist -1 })
 $btnNext.Add_Click({ Move-Playlist 1 })
 $btnReload.Add_Click({ if ($script:CurrentRel) { Open-InPlayer (Get-FullPath $script:CurrentRel) $null } })
 $btnDelete.Add_Click({ Remove-SelectedScene })
+$btnClearAll.Add_Click({ Clear-AllScenes })
 $btnExport.Add_Click({ Export-Project })
 $btnSettings.Add_Click({ Show-Settings })
 $btnRender.Add_Click({ Show-RenderWindow })
@@ -2420,9 +2489,8 @@ $chkAwake.Checked = [bool]$script:S.KeepAwake
 $lblSummary = Rq-NewCtl System.Windows.Forms.Label "No export loaded - choose or drag an export .json file onto this window" 12 366 1052 22 "Top, Left, Right"
 $lblSummary.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Bold)
 
-$rqChkDark = Rq-NewCtl System.Windows.Forms.CheckBox "Dark mode" 1072 363 96 26 "Top, Right"
-$rqChkDark.Appearance = [System.Windows.Forms.Appearance]::Button; $rqChkDark.TextAlign = "MiddleCenter"
-$rqChkDark.Add_CheckedChanged({ if (-not $script:ThemeSync) { Set-DarkMode $this.Checked } })
+$rqChkDark = Rq-NewCtl System.Windows.Forms.Button "Dark mode" 1072 363 96 26 "Top, Right"
+$rqChkDark.Add_Click({ Set-DarkMode (-not $script:DarkMode) })
 $rqLv = Rq-NewCtl System.Windows.Forms.ListView "" 12 392 1156 200 "Top, Bottom, Left, Right"
 $rqLv.View = "Details"; $rqLv.FullRowSelect = $true; $rqLv.GridLines = $true; $rqLv.HideSelection = $false
 foreach ($c in @(@("#", 40), @("Source file", 290), @("Scene", 60), @("Start", 100), @("End", 100), @("Length", 100), @("Output file", 300), @("Status", 70), @("Progress / note", 180))) { [void]$rqLv.Columns.Add($c[0], $c[1]) }
